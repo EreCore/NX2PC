@@ -1,12 +1,13 @@
 # NX2PC
 
-**Arch Linux ARM with the KDE Plasma desktop on Nintendo Switch 2. Formerly *NX2Linux*.**
+**Arch Linux ARM with the KDE Plasma desktop on Nintendo Switch 2. Formerly *NX2Linux* ([why?](#a-new-name-and-a-new-browser)).**
 
 NX2PC is a homebrew application. It runs a complete Linux® environment on the console itself, with a desktop, a web browser, a terminal and a package manager. Nothing is streamed, the system software stays as it is, and the microSD card needs no extra partition.
 
-[Download](https://github.com/EreCore/NX2PC/releases) · [Installation](#installation) · [What works](#what-works) · [New since 0.5.1](#new-since-051) · [Manual](docs/MANUAL.md) · [Building from source](BUILDING.md)
+> [!IMPORTANT]
+> **You only need one file: [`NX2PC-0.5.5.zip`](https://github.com/EreCore/NX2PC/releases/download/v0.5.5/NX2PC-0.5.5.zip).** Extract it to your microSD card and start. The complete Linux system is inside. You no longer need a PC with Arch Linux. → [Step by step](#download-and-installation)
 
-> **Version 0.5.5** is the first release under the new name. If it is not in the [list of releases](https://github.com/EreCore/NX2PC/releases) yet, it is still being checked. The 0.5.1 pre-releases stay available there.
+[What's new](#whats-new--performance-boosts-051--055) · [Installation](#download-and-installation) · [What works](#what-works) · [Known limits](#known-limits) · [Manual](docs/MANUAL.md) · [All releases](https://github.com/EreCore/NX2PC/releases) · [Building from source](BUILDING.md)
 
 ![The Plasma desktop on the console with the performance display switched on](docs/images/desktop-on-console.png)
 
@@ -18,46 +19,118 @@ NX2PC is a homebrew application. It runs a complete Linux® environment on the c
 
 *Taken in the simulator on a PC. They show the release as it looks on a new installation. The [photos of earlier builds](https://github.com/EreCore/NX2PC/tree/v0.5.1-beta.1/screenshots/hardware) stay available.*
 
-## A new name and a new browser
+## What's new & performance boosts (0.5.1 → 0.5.5)
 
-**NX2Linux is now NX2PC.** Linux® is a registered trademark of Linus Torvalds. Using it in the name of a product takes a [license from the Linux Foundation](https://www.linuxfoundation.org/legal/the-linux-mark), and this project has none. The new name does without the mark. We still use the word to describe what the software runs.
+| | NX2Linux 0.5.1 | NX2PC 0.5.5 |
+|---|---|---|
+| **Setup** | an installer on an x86-64 PC with Arch Linux, 32 GB free there | **extract one ZIP file**, any computer |
+| **Graphics** | drawn by the processor | **graphics chip**, through OunceVK and Zink |
+| **Desktop** | slow, 30 frames per second at most | **60 frames per second** |
+| **Processor** | Linux used one core | **six cores** |
+| **Games** | no graphics acceleration | **60 frames per second** in SuperTuxKart (3D), SuperTux and OpenTTD |
+| **Video** | no graphics acceleration, no sound | **1080p in `mpv`** without dropped pictures, 15 % of the processor |
+| **Sound** | none | **yes**, through PipeWire, PulseAudio and ALSA |
+| **Web browser** | none included | **LibreWolf** with uBlock Origin, 32 heavy tabs without a crash |
+| **Linux disk** | always 8 GB | **grows while you use it**, from 8 up to 256 GB, and never fills the card |
+| **`pacman`** | set up its keys at the first start and could hang there | **ready to use**, nothing to set up |
+| **Closing** | closing the desktop could hang | **returns cleanly** to the homebrew menu |
 
-**LibreWolf takes the place of Firefox.** Firefox® is a trademark of Mozilla. Whoever changes Firefox, even just its start page or settings, may pass it on under that name only with [Mozilla's permission](https://www.mozilla.org/en-US/foundation/trademarks/distribution-policy/). NX2PC has to change such settings, because the browser would otherwise need more memory and threads than the console has. Development builds after 0.5.1 included Firefox. This release includes [LibreWolf](https://librewolf.net) instead, an independent browser based on Firefox, with uBlock Origin.
+### Measured on the console
 
-These are the reasons of this project, not legal advice.
+| Version 0.5.5 | Opens in | Frames per second |
+|---|---:|---:|
+| KDE Plasma | 6.3 s to the first picture | 60 |
+| LibreWolf | 4.2 s, or 7.2 s with nothing in memory yet | 60 while scrolling |
+| SuperTuxKart, 3D at 1024×576 | 3.2 s | 60 in a race |
+| SuperTux | 7.6 s | 60 |
+| OpenTTD | 2.7 s | 60 |
+| mpv with a 1080p video | 3.5 s | 30 of 30 |
+| Dolphin, Konsole, Kate, KCalc | 1.3 to 3.3 s | – |
 
-## Installation
+- **Memory comes back.** With 32 heavy web pages in 32 tabs the whole system used 6.2 GiB at most. After everything was closed, it was back at 1.7 GiB.
+- **The disk grows during use.** It grew five times while Linux was running, from 8 to 13 GiB, in 0.9 to 6 seconds each. During one of these steps SuperTuxKart was running, and it kept its 60 frames per second.
+
+*Measured on 23 and 24 December 2026 with Mario Kart World as the host title.*
+
+### The same test with both versions
+
+No times were taken on a console for 0.5.1. So here are both versions in our PC simulator. It has no graphics chip, the processor draws everything in both columns:
+
+| PC simulator | 0.5.1 | 0.5.5 (early development build) |
+|---|---:|---:|
+| Start of KDE Plasma | 76.9 s | **15.9 s** |
+| Frames per second on the desktop | 1.95 | **16.5 to 18.2** |
+| Most memory in use | 2554 MiB | **2029 MiB** |
+
+<details>
+<summary><b>More faults that are gone</b> (some of them only existed in development builds)</summary>
+
+- Closed programs end at once. Zombie processes, and a file manager that kept running for 60 seconds, are gone.
+- Downloads no longer slow the desktop down, and network stalls of up to 30 seconds are gone.
+- Programs see how much memory is really free, so the browser can unload tabs in time.
+- Sound no longer leaves memory behind, and a program with 44.1 kHz sound no longer slows all others down.
+- Pictures in GIMP are no longer black.
+
+All details are in the [release notes](https://github.com/EreCore/NX2PC/releases/tag/v0.5.5).
+
+</details>
+
+## Download and installation
+
+**No Arch Linux on your PC, no installer, no key ring to set up.** Version 0.5.1 needed an x86-64 PC with Arch Linux, where an installer downloaded all packages and built the Linux disk. Now the finished system is in the ZIP file. Any computer that can open a ZIP file will do.
 
 **You need**
 
 - a Nintendo Switch 2 that can already start homebrew applications. NX2PC does not include or explain any tool for this.
-- a FAT32 or exFAT microSD card with at least 10 GB of free space
 - **Mario Kart World** as the title through which you open the homebrew menu. The desktop needs its large memory. Other titles are not tested with this version.
+- a FAT32 or exFAT microSD card with at least 10 GB of free space
 
-**Step by step**
+### 1. Download
 
-1. Switch the console off and put its microSD card into your computer.
-2. Download **`NX2PC-0.5.5.zip`** from the [releases](https://github.com/EreCore/NX2PC/releases) (1.4 GB).
-3. Extract the ZIP straight into the top folder of the card. If your computer asks whether to merge the `switch` folder, say yes. The card then looks like this:
+Download **[`NX2PC-0.5.5.zip`](https://github.com/EreCore/NX2PC/releases/download/v0.5.5/NX2PC-0.5.5.zip)** (1.4 GB). You do not need any other file from the release page, and not "Source code (zip)" either.
 
-   ```text
-   switch/
-   └── NX2PC/
-       ├── NX2PC.nro
-       └── disk/
-           ├── root.000
-           ├── ...
-           └── root.007
-   ```
+### 2. Put it on the microSD card
 
-4. Eject the card safely, put it back into the console and switch the console on.
-5. Open the homebrew menu through Mario Kart World and start **NX2PC**. The first start takes about seven seconds longer, because NX2PC brings its Linux disk up to date.
-6. Press **Plus** and choose **Choose a Wi-Fi network**.
-7. Press **Plus** again and choose **Start KDE Plasma**. The first start of the desktop also takes a little longer.
+Switch the console off and put its microSD card into your computer. Extract the ZIP to the **top level of the card**, not into a new folder:
 
-**To quit,** choose **Plus → Close application** and then **Plus → Exit NX2PC**. Wait for the homebrew menu before you switch the console off.
+- **Windows:** right-click the ZIP and choose **Extract All**. Windows suggests a folder that ends in `NX2PC-0.5.5`. Replace the whole path with the drive letter of the card, for example `E:\`.
+- **macOS:** open the ZIP. In the new folder, open `switch` and copy the folder `NX2PC` into the `switch` folder on the card. If the card has no `switch` folder yet, copy the whole `switch` folder.
+- **Linux:** `unzip NX2PC-0.5.5.zip -d /path/to/the/card`
 
-**If you already have an installation:** NX2PC uses its own folder. An old `switch/NX2Linux` folder is left alone, and its programs and files do not move over. If the card already has a `switch/NX2PC/disk` folder, back up all its `root.*` files together and delete them before you extract the ZIP, there may be more than eight.
+This takes a few minutes, because the Linux disk has 8 GB. Other homebrew on the card stays as it is.
+
+### 3. Check that it is in the right place
+
+```text
+sdmc:/                     the top level of the microSD card
+└── switch/
+    └── NX2PC/
+        ├── NX2PC.nro      the program
+        ├── disk/
+        │   ├── root.000   the Linux disk, eight files
+        │   ├── ...
+        │   └── root.007
+        └── licenses/
+```
+
+| | |
+|---|---|
+| ✅ right | `sdmc:/switch/NX2PC/NX2PC.nro` |
+| ❌ one folder too many | `sdmc:/NX2PC-0.5.5/switch/NX2PC/NX2PC.nro` |
+| ❌ one folder too many | `sdmc:/switch/switch/NX2PC/NX2PC.nro` |
+
+If there is a folder too many, move the folder `NX2PC` to `sdmc:/switch/`.
+
+### 4. Start
+
+1. Eject the card safely, put it back into the console and switch the console on.
+2. Open the homebrew menu through Mario Kart World and start **NX2PC**. The first start takes about seven seconds longer, because NX2PC prepares its Linux disk. It does that by itself. Then a terminal appears.
+3. If the console is not online yet, press **Plus** and choose **Choose a Wi-Fi network**.
+4. Press **Plus** and choose **Start KDE Plasma**. The very first start of the desktop also takes a little longer.
+
+### 5. Quit
+
+Choose **Plus → Close application** to leave the desktop, then **Plus → Exit NX2PC**. Wait for the homebrew menu before you switch the console off.
 
 **Buttons:** the left stick moves the pointer, **A** and **B** are the mouse buttons, **Y** opens the keyboard, **X** is Enter.
 
@@ -70,55 +143,18 @@ pacman -Syu
 pacman -S supertux
 ```
 
-New programs appear in the start menu. The Linux disk starts with 8 GB and grows by itself when it gets full.
+New programs appear in the start menu. The first time, `pacman` makes its key ring by itself, which takes about ten seconds.
 
-## New since 0.5.1
+### If you already have an installation
 
-| | 0.5.1 | 0.5.5 |
-|---|---|---|
-| Installation | an installer on an Arch Linux PC | extract one ZIP file |
-| Graphics | drawn by the processor | graphics chip, through OunceVK and Zink |
-| Desktop | usable, but slow | 60 frames per second |
-| 3D games | no | yes, SuperTuxKart at 60 frames per second |
-| Sound | no | yes |
-| Web browser | none included | LibreWolf with uBlock Origin |
-| Linux disk | always 8 GB | starts with 8 GB, grows up to 256 GB |
-
-**Graphics chip.** The desktop, video in `mpv` and 3D games are drawn by the graphics chip. A 1080p video in `mpv` takes 15 % of the processor.
-
-**Speed.** Moving windows, scrolling and switching tabs stay at 60 frames per second on the console. LibreWolf opens in about 4 seconds, or 7 seconds when nothing is in memory yet. Downloads no longer slow the desktop down.
-
-**Memory.** 32 heavy web pages stayed open in 32 tabs without a crash. Programs now see how much memory is really free, so the browser can unload tabs in time, and memory that is no longer used is given back.
-
-**A disk that grows.** It starts with 8 GB and grows in steps of 1 GB while Linux is running. Part of the microSD card always stays free (2 to 8 GB, depending on its size), so small cards do not fill up. **Plus → Linux storage** sets a limit. The disk does not shrink again.
-
-**Fixed on the way.** Some of these faults only existed in development builds:
-
-- NX2PC returns cleanly to the homebrew menu, even if a program left something running.
-- Closed programs end at once. Zombie processes, and a file manager that kept running for 60 seconds, are gone.
-- Network stalls of up to 30 seconds are gone.
-- Sound no longer leaves memory behind, and a program with 44.1 kHz sound no longer slows all others down.
-- Pictures in GIMP are no longer black.
-- `pacman` creates its key ring when it is first used. It no longer happens while NX2PC starts, where 0.5.1 could hang.
+NX2PC uses its own folder. An old `switch/NX2Linux` folder is left alone, and its programs and files do not move over. If the card already has a `switch/NX2PC/disk` folder, back up all its `root.*` files together and delete them before you extract the ZIP, there may be more than eight.
 
 ## What works
 
-Tested on 24 December 2026 on a console, with Mario Kart World as the host title:
+Tested on the console: everything in the table [above](#measured-on-the-console), and
 
-| Program | Start | Frames per second | Notes |
-|---|---:|---:|---|
-| KDE Plasma | 6 s to the first picture | 60 | Dolphin, Konsole, Kate, KCalc, System Settings |
-| LibreWolf | 4 s | 60 while scrolling | video with sound |
-| SuperTuxKart | 3 s | 60 in a race | 3D at 1024×576 |
-| SuperTux | 8 s | 60 | |
-| OpenTTD | 3 s | 60 | |
-| Pingus | 6 s | 41 | the game's own limit |
-| DOSBox | 1 s | – | draws only changes |
-| mpv, 720p and 1080p | 4 s | 30 of 30 | sound in sync |
-| GIMP | 20 s | 37 while painting | |
-| Audacity | 13 s | – | plays, cannot record |
-
-Without a window: Git, Python with NumPy, Clang, CMake, nginx, Valkey, and Node.js with `--jitless`.
+- **with a window:** Pingus (41 frames per second, the game's own limit), DOSBox, GIMP (opens in about 20 s), Audacity (plays, cannot record), System Settings
+- **without a window:** Git, Python with NumPy, Clang, CMake, nginx, Valkey, and Node.js with `--jitless`
 
 | Does not work yet | Why |
 |---|---|
@@ -128,16 +164,23 @@ Without a window: Git, Python with NumPy, Clang, CMake, nginx, Valkey, and Node.
 | Luanti, Chromium B.S.U. | They need older desktop OpenGL. |
 | vkQuake and other programs with Vulkan windows | There are no Vulkan windows yet. |
 
-More details are in the [release notes](https://github.com/EreCore/NX2PC/releases).
-
 ## Known limits
 
 - **Security:** everything runs as root, and the browser runs without its process sandbox. Do not sign in to sensitive accounts or open websites you do not trust.
 - **Network:** programs on the console can reach other devices, but other devices cannot connect to a server on the console.
 - **Controller:** it works as a mouse and keyboard. Games do not see a gamepad.
 - **Microphone:** there is none, so programs cannot record.
+- **Linux disk:** it does not shrink again. **Plus → Linux storage** sets a limit. Part of the microSD card always stays free (2 to 8 GB, depending on its size).
 - **Not tested with this version:** USB mouse and keyboard, touch, full-screen games, sleep mode, wired network.
 - **One unexplained stop:** one of nine test sessions ended without a message while a program was starting. It has not happened again, and the Linux disk was not damaged. Save your work, as on any computer.
+
+## A new name and a new browser
+
+**NX2Linux is now NX2PC.** Linux® is a registered trademark of Linus Torvalds. Using it in the name of a product takes a [license from the Linux Foundation](https://www.linuxfoundation.org/legal/the-linux-mark), and this project has none. The new name does without the mark. We still use the word to describe what the software runs.
+
+**LibreWolf takes the place of Firefox.** Firefox® is a trademark of Mozilla. Whoever changes Firefox, even just its start page or settings, may pass it on under that name only with [Mozilla's permission](https://www.mozilla.org/en-US/foundation/trademarks/distribution-policy/). NX2PC has to change such settings, because the browser would otherwise need more memory and threads than the console has. Development builds after 0.5.1 included Firefox. This release includes [LibreWolf](https://librewolf.net) instead, an independent browser based on Firefox, with uBlock Origin.
+
+These are the reasons of this project, not legal advice.
 
 ## Next: 0.5.6
 
