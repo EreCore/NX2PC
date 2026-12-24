@@ -10,7 +10,7 @@ NX2PC is a homebrew application. It runs a complete Linux® environment on the c
 
 ![The Plasma desktop on the console with the performance display switched on](docs/images/desktop-on-console.png)
 
-*Taken on the console, development build of 24 December 2026. The performance display in the corner is off by default.*
+*Taken on the console, development build of 24 December 2026. The performance display in the corner is off by default. It shows 0 FPS here because a desktop that stands still draws nothing new.*
 
 | Start menu | File manager | Browser |
 |---|---|---|
@@ -137,7 +137,7 @@ More details are in the [release notes](https://github.com/EreCore/NX2PC/release
 - **Controller:** it works as a mouse and keyboard. Games do not see a gamepad.
 - **Microphone:** there is none, so programs cannot record.
 - **Not tested with this version:** USB mouse and keyboard, touch, full-screen games, sleep mode, wired network.
-- **One unexplained stop:** one of nine test sessions ended without a message while a program was starting. It has not happened again, and no files were lost. Save your work, as on any computer.
+- **One unexplained stop:** one of nine test sessions ended without a message while a program was starting. It has not happened again, and the Linux disk was not damaged. Save your work, as on any computer.
 
 ## Next: 0.5.6
 
