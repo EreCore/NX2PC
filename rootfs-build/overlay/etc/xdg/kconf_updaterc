@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC 0.6.3 (T04): no kconf_update migrations at session start.
+#
+# kconf_update reads this key from the file's DEFAULT group (no [group]
+# header above it). 0.6.2 had it under [General], where kconf_update never
+# looks: on the console (session-000027, Mario Kart World) kded6 started
+# kconf_update 55 s after the desktop, and it ran its 16 update files one
+# after the other until 1770 s - 15 helper programs (kconf_update_bin/*, four
+# of them python3 scripts), ~90 s apart, during the whole session.
+# Checked under qemu with the rootfs' own kconf_update: with "[General]" it
+# still processes all 16 files and writes ~/.config/kconf_updaterc, with the
+# key below (top of the file) it exits at once.
+# The disk is installed in one piece (no package updates inside NX2PC),
+# so there is nothing to migrate; "kconf_update <file>.upd" still runs an
+# update by hand.
+autoUpdateDisabled=true

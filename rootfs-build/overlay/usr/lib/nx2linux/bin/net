@@ -1,0 +1,36 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC 0.6.2: Samba's "net" in the session's PATH (nx2-desktop.sh puts
+# /usr/lib/nx2linux/bin first).
+#
+# KIO's KSambaShare runs "net usershare info" in every program that shows
+# local folders (Dolphin, file dialogs) to mark shared folders. Samba's net
+# loads ~45 libraries for that: 6.7 s of Dolphin's 10 s start on the console
+# (hardware 0.6.1, session 000026), 2.2 s in the sandbox - only to end with
+# status 1, because Samba is not set up (no smb.conf, no usershare folder).
+#
+# Without the usershare folder no folder can be shared, so every "net
+# usershare" command fails the same way: it is answered here at once
+# (status 1, nothing on stdout - what KSambaShare reads as "no shares").
+# Everything else, and "net usershare" once the folder exists, is Samba's.
+if [[ " $* " == *" usershare "* ]]; then
+	dir=/var/lib/samba/usershares
+	if [[ -r /etc/samba/smb.conf ]]; then
+		# "usershare path = DIR" ([global] by convention); Samba compares
+		# parameter names without case and without white space
+		while IFS= read -r line || [[ -n $line ]]; do
+			[[ $line == *=* ]] || continue
+			key=${line%%=*}
+			key=${key//[[:space:]]/}
+			[[ ${key,,} == usersharepath ]] || continue
+			line=${line#*=}
+			line=${line#"${line%%[![:space:]]*}"}
+			dir=${line%"${line##*[![:space:]]}"}
+		done </etc/samba/smb.conf
+	fi
+	if [[ ! -d $dir ]]; then
+		echo "net usershare: usershares are not set up ($dir does not exist)" >&2
+		exit 1
+	fi
+fi
+exec /usr/bin/net "$@"

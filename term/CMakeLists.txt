@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Terminal: emulator, font, drawing, keys, on-screen keyboard (portable, also
+# for the host unit tests) and the pty session in the guest (sim, switch2).
+add_library(nx2term STATIC vt.c font.c font_data.c render.c menu.c keys.c osk.c)
+target_include_directories(nx2term PUBLIC .)
+if(NX2_TARGET STREQUAL "host")
+  add_executable(test_vt tests/test_vt.c)
+  target_link_libraries(test_vt nx2term)
+  add_test(NAME term_vt COMMAND test_vt)
+  add_executable(test_menu tests/test_menu.c)
+  target_link_libraries(test_menu nx2term)
+  add_test(NAME term_menu COMMAND test_menu)
+endif()
+if(NX2_TARGET STREQUAL "sim" OR NX2_TARGET STREQUAL "switch2")
+  add_library(nx2session STATIC session.c)
+  target_link_libraries(nx2session PUBLIC nx2rt nx2term nx2diag)
+endif()
+if(NX2_TARGET STREQUAL "sim")
+  add_executable(nx2term-test tests/nx2term.c)
+  target_link_libraries(nx2term-test nx2session)
+  set_target_properties(nx2term-test PROPERTIES OUTPUT_NAME nx2term)
+endif()

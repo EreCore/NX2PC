@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC 0.6.3 (T04): knighttimed is not started on the console (see
+# /etc/dbus-1/session.d/nx2-kde-tuning.conf). This file comes before
+# /usr/share/dbus-1/services in the session bus' search path; it makes a
+# StartServiceByName for org.kde.NightTime fail without starting the
+# 107 MiB daemon. Remove it (and the .conf) to get Night Light back.
+[D-BUS Service]
+Name=org.kde.NightTime
+Exec=/bin/false

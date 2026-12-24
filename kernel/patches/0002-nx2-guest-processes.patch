@@ -1,0 +1,234 @@
+diff --git a/arch/lkl/Makefile b/arch/lkl/Makefile
+index 30172bd31..01ad6b6ae 100644
+--- a/arch/lkl/Makefile
++++ b/arch/lkl/Makefile
+@@ -58,7 +58,7 @@ endif
+ LDFLAGS_vmlinux += -r
+ LKL_ENTRY_POINTS := lkl_start_kernel lkl_sys_halt lkl_syscall lkl_trigger_irq \
+ 	lkl_get_free_irq lkl_put_irq lkl_is_running lkl_bug lkl_printf \
+-	lkl_init lkl_cleanup
++	lkl_init lkl_cleanup lkl_task_clone_from lkl_task_exit
+ 
+ ifeq ($(CONFIG_OUTPUT_FORMAT),elf32-i386)
+ LKL_ENTRY_POINTS += \
+diff --git a/arch/lkl/include/asm/unistd.h b/arch/lkl/include/asm/unistd.h
+index 0ed3f151f..05e1edeba 100644
+--- a/arch/lkl/include/asm/unistd.h
++++ b/arch/lkl/include/asm/unistd.h
+@@ -2,6 +2,9 @@
+ 
+ __SYSCALL(__NR_virtio_mmio_device_add, sys_virtio_mmio_device_add)
+ __SYSCALL(__NR_new_thread_group_leader, sys_new_thread_group_leader)
++__SYSCALL(__NR_nx2_exec, sys_nx2_exec)
++__SYSCALL(__NR_nx2_signal_dequeue, sys_nx2_signal_dequeue)
++__SYSCALL(__NR_nx2_flags_addr, sys_nx2_flags_addr)
+ 
+ #define __SC_ASCII(t, a) #t "," #a
+ 
+diff --git a/arch/lkl/include/uapi/asm/unistd.h b/arch/lkl/include/uapi/asm/unistd.h
+index 6290c9772..e6d2d2914 100644
+--- a/arch/lkl/include/uapi/asm/unistd.h
++++ b/arch/lkl/include/uapi/asm/unistd.h
+@@ -16,3 +16,7 @@
+ 
+ #define __NR_virtio_mmio_device_add		(__NR_arch_specific_syscall + 0)
+ #define __NR_new_thread_group_leader	(__NR_arch_specific_syscall + 1)
++/* NX2Linux: guest processes (arch/lkl/kernel/syscalls.c) */
++#define __NR_nx2_exec			(__NR_arch_specific_syscall + 3)
++#define __NR_nx2_signal_dequeue	(__NR_arch_specific_syscall + 4)
++#define __NR_nx2_flags_addr		(__NR_arch_specific_syscall + 5)
+diff --git a/arch/lkl/kernel/syscalls.c b/arch/lkl/kernel/syscalls.c
+index cd4431ff2..cd1890ee5 100644
+--- a/arch/lkl/kernel/syscalls.c
++++ b/arch/lkl/kernel/syscalls.c
+@@ -1,3 +1,7 @@
++#include <linux/fdtable.h>
++#include <linux/file.h>
++#include <linux/cred.h>
++#include <linux/mount.h>
+ #include <linux/stat.h>
+ #include <linux/irq.h>
+ #include <linux/sched.h>
+@@ -20,6 +24,11 @@ static asmlinkage long sys_virtio_mmio_device_add(long base, long size,
+ 						  unsigned int irq);
+ 
+ static asmlinkage long sys_new_thread_group_leader(void);
++static asmlinkage long sys_nx2_exec(int fd, const char __user *comm);
++static asmlinkage long sys_nx2_signal_dequeue(struct siginfo __user *uinfo, struct sigaction __user *uact);
++static asmlinkage long sys_nx2_flags_addr(void);
++int lkl_task_clone_from(int parent_pid, unsigned long flags);
++int lkl_task_exit(int code, int group);
+ 
+ typedef long (*syscall_handler_t)(long arg1, ...);
+ 
+@@ -265,3 +274,170 @@ SYSCALL_DEFINE0(new_thread_group_leader)
+ 	else
+ 		return -1;
+ }
++
++/*
++ * NX2Linux: guest processes and threads as real tasks.
++ *
++ * NX2Linux runs guest programs on host threads and gives each guest process
++ * (and each of its threads) a task of its own, so that file tables, working
++ * directories, credentials, process ids, sessions, job control and wait()
++ * have Linux's semantics. A new task is cloned from the calling task with
++ * the guest's clone flags (fork: a copy of the file table etc.; thread:
++ * shared), then the host thread that will run the guest code adopts it.
++ */
++/* What execve does to a task apart from its memory (which the runtime owns):
++ * set-id rights of the program file, descriptors marked close-on-exec,
++ * caught signals back to their default, the task's name. */
++SYSCALL_DEFINE2(nx2_exec, int, fd, const char __user *, comm)
++{
++	struct file *f = fget(fd);
++	char name[TASK_COMM_LEN];
++	long ret = 0;
++
++	if (!f)
++		return -EBADF;
++	if (!(f->f_path.mnt->mnt_flags & MNT_NOSUID) && !task_no_new_privs(current)) {
++		struct inode *inode = file_inode(f);
++		umode_t mode = inode->i_mode;
++
++		if ((mode & S_ISUID) || (mode & (S_ISGID | S_IXGRP)) == (S_ISGID | S_IXGRP)) {
++			struct cred *new = prepare_creds();
++
++			if (!new) {
++				fput(f);
++				return -ENOMEM;
++			}
++			if (mode & S_ISUID)
++				new->suid = new->euid = new->fsuid = inode->i_uid;
++			if ((mode & (S_ISGID | S_IXGRP)) == (S_ISGID | S_IXGRP))
++				new->sgid = new->egid = new->fsgid = inode->i_gid;
++			commit_creds(new);
++		}
++	}
++	fput(f);
++	do_close_on_exec(current->files);
++	flush_signal_handlers(current, 0);
++	if (comm && strncpy_from_user(name, comm, sizeof(name)) > 0) {
++		name[sizeof(name) - 1] = 0;
++		set_task_comm(current, name);
++	}
++	return ret;
++}
++
++/* Signal delivery is the runtime's (it owns the guest's registers): this
++ * takes the next signal to deliver off the task's queues, as get_signal()
++ * would, and gives its siginfo and action (struct sigaction in this kernel's
++ * layout: handler, flags, mask). Ignored signals are dropped; SA_RESETHAND
++ * is applied. Returns the signal number, or 0 when none is pending. */
++SYSCALL_DEFINE2(nx2_signal_dequeue, struct siginfo __user *, uinfo, struct sigaction __user *, uact)
++{
++	kernel_siginfo_t info;
++	enum pid_type type;
++	struct k_sigaction ka;
++	int sig;
++
++	for (;;) {
++		spin_lock_irq(&current->sighand->siglock);
++		sig = dequeue_signal(&current->blocked, &info, &type);
++		if (!sig) {
++			spin_unlock_irq(&current->sighand->siglock);
++			return 0;
++		}
++		ka = current->sighand->action[sig - 1];
++		if (ka.sa.sa_handler != SIG_DFL && ka.sa.sa_handler != SIG_IGN &&
++		    (ka.sa.sa_flags & SA_RESETHAND))
++			current->sighand->action[sig - 1].sa.sa_handler = SIG_DFL;
++		spin_unlock_irq(&current->sighand->siglock);
++		if (ka.sa.sa_handler == SIG_IGN)
++			continue;
++		if (ka.sa.sa_handler == SIG_DFL && sig_kernel_ignore(sig))
++			continue;
++		break;
++	}
++	if (copy_siginfo_to_user(uinfo, &info))
++		return -EFAULT;
++	if (copy_to_user(uact, &ka.sa, sizeof(ka.sa)))
++		return -EFAULT;
++	return sig;
++}
++
++/* Address of the calling task's thread flags: the runtime tests
++ * TIF_SIGPENDING there after each system call without another call. */
++SYSCALL_DEFINE0(nx2_flags_addr)
++{
++	return (long)&current_thread_info()->flags;
++}
++
++/* The calling host thread creates a task cloned from task parent_pid (a
++ * guest thread whose host thread waits outside the kernel meanwhile) with
++ * the guest's clone flags - fork: copies of the file table, cwd, signal
++ * actions; thread: shared - and runs it from now on. Like new_host_task(),
++ * the clone is made while the parent is current and the new task is
++ * switched to at once, so the scheduler never sees it without a host
++ * thread. Returns the new task's pid. */
++int lkl_task_clone_from(int parent_pid, unsigned long flags)
++{
++	const unsigned long allowed = CLONE_FS | CLONE_FILES | CLONE_SIGHAND |
++		CLONE_THREAD | CLONE_SYSVSEM | CLONE_PARENT | CSIGNAL;
++	struct task_struct *parent, *task;
++	pid_t pid;
++	int ret;
++
++	if (flags & ~allowed)
++		return -EINVAL;
++	ret = lkl_cpu_get();
++	if (ret < 0)
++		return ret;
++	rcu_read_lock();
++	parent = find_task_by_pid_ns(parent_pid, &init_pid_ns);
++	rcu_read_unlock();
++	if (!parent || !test_tsk_thread_flag(parent, TIF_HOST_THREAD)) {
++		lkl_cpu_put();
++		return -ESRCH;
++	}
++	switch_to_host_task(parent);
++	pid = user_mode_thread(host_task_stub, NULL, flags);
++	if (pid < 0) {
++		lkl_cpu_put();
++		return pid;
++	}
++	rcu_read_lock();
++	task = find_task_by_pid_ns(pid, &init_pid_ns);
++	rcu_read_unlock();
++	host_task_id++;
++	lkl_ops->tls_set(task_key, task);
++	switch_to_host_task(task);
++	lkl_cpu_put();
++	return pid;
++}
++
++static int nx2_exit_code, nx2_exit_group;
++
++static void nx2_exit_task(void)
++{
++	if (nx2_exit_group)
++		do_group_exit(nx2_exit_code);
++	do_exit(nx2_exit_code);
++}
++
++/* The calling host thread's task exits with code (a wait status: exit
++ * status << 8, or a signal number); group: the whole thread group. */
++int lkl_task_exit(int code, int group)
++{
++	struct task_struct *task = lkl_ops->tls_get(task_key);
++	struct thread_info *ti;
++
++	if (!task)
++		return -ESRCH;
++	if (lkl_cpu_get() < 0)
++		return -EINVAL;
++	lkl_ops->tls_set(task_key, NULL);
++	switch_to_host_task(task);
++	ti = task_thread_info(task);
++	nx2_exit_code = code;
++	nx2_exit_group = group;
++	host_task_id--;
++	set_ti_thread_flag(ti, TIF_SCHED_JB);
++	lkl_ops->jmp_buf_set(&ti->sched_jb, nx2_exit_task);
++	return 0;
++}

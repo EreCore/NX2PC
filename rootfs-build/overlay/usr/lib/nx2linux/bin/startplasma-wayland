@@ -1,0 +1,111 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC 0.6.1 fast parallel KDE Plasma 6 launcher.
+# Launches real KDE Plasma 6 (kwin_wayland + plasmashell + kactivitymanagerd)
+# concurrently across Switch 2's 6 CPU cores:
+#   - kactivitymanagerd registers org.kde.ActivityManager offscreen while
+#     kwin_wayland and plasmashell load their libraries in parallel
+#   - plasmashell loads its ~250 shared libraries in parallel and waits cleanly
+#     for wayland-0 via libnx2_wlwait.so (which unsets LD_PRELOAD on connect)
+# Set NX2_PLASMA_FAST=0 to run upstream /usr/bin/startplasma-wayland instead.
+
+if [[ ${NX2_PLASMA_FAST:-1} == 0 ]]; then
+	exec /usr/bin/startplasma-wayland "$@"
+fi
+
+export KDE_FULL_SESSION=true
+export KDE_SESSION_VERSION=6
+export KDE_SESSION_UID=0
+export XDG_CURRENT_DESKTOP=KDE
+export XDG_SESSION_DESKTOP=KDE
+export XDG_SESSION_TYPE=wayland
+export QT_QPA_PLATFORM="wayland;xcb"
+export QT_QPA_PLATFORMTHEME=KDE
+export QT_WAYLAND_RECONNECT=1
+export PLASMA_USE_QT_SCALING=1
+export GDK_BACKEND="wayland,x11"
+export MOZ_ENABLE_WAYLAND=1
+export WAYLAND_DISPLAY=wayland-0
+# there is no X server: SuperTux asks for one unless told otherwise
+export SDL_VIDEODRIVER=wayland
+# programs that know ALSA only (Audacity) play through PipeWire, see /etc/asound.conf
+export NX2_ALSA_DEFAULT=pipewire
+export KIO_ENABLE_WORKER_THREADS=1
+# Plasma's menu file is plasma-applications.menu (see nx2-desktop.sh); the
+# upstream startplasma sets the prefix, this fast start has to as well.
+export XDG_MENU_PREFIX=plasma-
+
+# Ensure user config dir exists without spawning kcminit
+home=${HOME:-/root}
+if [[ ! -d $home/.config ]]; then
+	mkdir -p -m 700 "$home/.config" 2>/dev/null || true
+fi
+
+# Ensure that FolderView has a writable directory even on a fresh HOME.
+# Honour localized user directories and leave existing files intact.
+desktop="$home/Desktop"
+if command -v xdg-user-dir >/dev/null; then
+	configured=$(xdg-user-dir DESKTOP 2>/dev/null)
+	[[ $configured == /* ]] && desktop=$configured
+fi
+if ! mkdir -p -- "$desktop" || [[ ! -w $desktop ]]; then
+	printf 'NX2PC: Desktop directory unavailable (%s)\n' "$desktop" >&2
+fi
+
+# desktop:/ delayed the first file worker by ~25 s in MKW sessions 28/29.
+# Use the local file worker only for default FolderView containments. Keep
+# custom folders, widgets, ordering and coordinates under KConfig control.
+config="$home/.config/plasma-org.kde.plasma.desktop-appletsrc"
+if [[ -r $config && -d $desktop && -x /usr/bin/kwriteconfig6 ]]; then
+	declare -A folders=() urls=()
+	group=
+	while IFS= read -r line; do
+		case "$line" in
+			'['*) group=$line ;;
+			plugin=org.kde.plasma.folder)
+				if [[ $group =~ ^\[Containments\]\[([0-9]+)\]$ ]]; then
+					folders[${BASH_REMATCH[1]}]=1
+				fi ;;
+			url=*)
+				if [[ $group =~ ^\[Containments\]\[([0-9]+)\]\[General\]$ ]]; then
+					urls[${BASH_REMATCH[1]}]=${line#url=}
+				fi ;;
+		esac
+	done <"$config"
+	for id in "${!folders[@]}"; do
+		[[ ${urls[$id]:-desktop:/} == desktop:/ ]] || continue
+		/usr/bin/kwriteconfig6 --file "$config" --group Containments --group "$id" --group General \
+			--key url "file://$desktop" || echo "FolderView $id keeps desktop:/" >&2
+	done
+fi
+
+# Pin Konsole and any optional local app once per user.
+if [[ -x /usr/lib/nx2linux/nx2-kickoff-favorites.sh ]] &&
+	[[ ! -e $home/.config/nx2linux/kickoff-konsole-062 ||
+	   ( -r /usr/lib/nx2linux/favorite.desktop-id && ! -e $home/.config/nx2linux/kickoff-extra ) ]]; then
+	# in a shell of its own: this one becomes KWin, which waits for no child
+	(/usr/lib/nx2linux/nx2-kickoff-favorites.sh </dev/null >/dev/null 2>&1 &)
+fi
+
+# LibreWolf's files, read ahead while the desktop is idle (NX2_PRELOAD=0: not)
+if [[ ${NX2_PRELOAD:-1} != 0 && -x /usr/lib/nx2linux/nx2-preload.sh && -x /usr/lib/librewolf/librewolf ]]; then
+	(/usr/lib/nx2linux/nx2-preload.sh 20 </dev/null >/dev/null 2>&1 &)
+fi
+
+if [[ ${NX2_PLASMA_PARALLEL:-1} != 0 && -r /usr/lib/nx2linux/libnx2_wlwait.so ]]; then
+	(
+		if [[ ${NX2_GPU_ACTIVE:-0} != 1 ]]; then
+			export QT_QUICK_BACKEND=software
+			export GALLIUM_DRIVER=softpipe
+		fi
+		export QV4_FORCE_INTERPRETER=1
+		unset MESA_LOADER_DRIVER_OVERRIDE
+		export LD_PRELOAD=/usr/lib/nx2linux/libnx2_wlwait.so
+		export NX2_WAIT_WAYLAND=1
+		exec /usr/bin/plasmashell --no-respawn
+	) &
+	exec kwin_wayland --drm --no-lockscreen --socket wayland-0
+fi
+
+exec kwin_wayland --drm --no-lockscreen --socket wayland-0 \
+	-- /usr/lib/nx2linux/nx2-plasma-session.sh

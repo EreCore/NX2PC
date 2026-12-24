@@ -1,0 +1,5 @@
+# NX2PC: no Baloo file search in the application launcher/KRunner (file
+# indexing is off, and the search service is one more process of ~190 MiB
+# on the console); System Settings > Search > Plasma Search can turn it on.
+[Plugins]
+baloosearchEnabled=false

@@ -1,0 +1,16 @@
+# Cross toolchain for the sandbox (static aarch64 binaries run under qemu-aarch64).
+get_filename_component(NX2_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(NX2_TC "${NX2_ROOT}/toolchain/host/usr/bin")
+set(CMAKE_C_COMPILER "${NX2_TC}/aarch64-linux-gnu-gcc")
+set(CMAKE_CXX_COMPILER "${NX2_TC}/aarch64-linux-gnu-g++")
+set(CMAKE_ASM_COMPILER "${NX2_TC}/aarch64-linux-gnu-gcc")
+set(CMAKE_AR "${NX2_TC}/aarch64-linux-gnu-ar")
+set(CMAKE_RANLIB "${NX2_TC}/aarch64-linux-gnu-ranlib")
+set(CMAKE_C_FLAGS_INIT "-march=armv8.2-a+crypto -mtune=cortex-a78")
+# Closest QEMU model to the Switch 2's Cortex-A78C (QEMU has no A78C).
+set(CMAKE_CROSSCOMPILING_EMULATOR "${NX2_TC}/qemu-aarch64-static;-cpu;cortex-a78ae")
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

@@ -1,0 +1,21 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# pacman installs nothing before it has a key ring. That cannot come with the
+# disk: it has a secret key in it, which every system makes for itself. So it
+# is made when it is needed for the first time. The key of Arch Linux ARM is
+# from its package archlinuxarm-keyring 20240419-2 (68B3 537F 39A3 13B3 E574
+# D067 7719 3F15 2BDB E6A6).
+keys=/etc/pacman.d/gnupg
+case ${1-} in
+-S* | -U* | --sync | --upgrade)
+	if [[ $EUID == 0 && ! -s $keys/trustdb.gpg ]]; then
+		echo ":: First use of pacman: making its key ring, about 10 seconds ..." >&2
+		if ! { pacman-key --init && pacman-key --populate-from /usr/lib/nx2linux/pacman-keys --populate archlinuxarm; } >/var/log/nx2-pacman-keys.log 2>&1; then
+			echo ":: That failed, see /var/log/nx2-pacman-keys.log" >&2
+			rm -rf "$keys"   # the next call tries again
+			exit 1
+		fi
+	fi
+	;;
+esac
+exec /usr/bin/pacman "$@"

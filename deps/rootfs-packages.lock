@@ -1,0 +1,650 @@
+a52dec	0.8.0-3	aarch64	GPL-2.0-or-later
+abseil-cpp	20260817.0-2	aarch64	Apache-2.0
+accountsservice	26.27.3-1	aarch64	GPL-3.0-or-later
+acl	2.4.0-1	aarch64	LGPL-2.1-or-later AND GPL-2.0-or-later
+adwaita-cursors	51.0-1	any	CC-BY-SA-3.0 OR LGPL-3.0-only
+adwaita-fonts	51.0-2	any	OFL-1.1
+adwaita-icon-theme	51.0-1	any	CC-BY-SA-3.0 OR LGPL-3.0-only
+adwaita-icon-theme-legacy	46.2-3	any	CC-BY-SA-3.0 OR LGPL-3.0-only
+alsa-card-profiles	1:1.6.12-1	aarch64	LGPL-2.1-or-later
+alsa-lib	1.2.16.1-1	aarch64	LGPL-2.1-or-later
+alsa-topology-conf	1.2.5.1-4	any	BSD
+alsa-ucm-conf	1.2.16.1-1	any	BSD-3-Clause
+aom	3.15.3-1	aarch64	BSD-3-Clause
+appstream	1.2.3-1	aarch64	LGPL-2.1-or-later
+appstream-qt	1.2.3-1	aarch64	LGPL-2.1-or-later
+archlinux-keyring	20261204-1	any	GPL-3.0-or-later
+ark	26.08.3-1	aarch64	GPL-2.0-or-later
+at-spi2-core	2.62.2-1	aarch64	LGPL-2.1-or-later
+attica	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+attr	2.6.0-1	aarch64	LGPL-2.1-or-later AND GPL-2.0-or-later
+audit	4.2.2-1	aarch64	GPL-2.0-or-later, LGPL-2.0-or-later
+aurorae	6.8.4-1	aarch64	LGPL-2.0-or-later
+avahi	1:0.9rc5-2	aarch64	LGPL-2.1-or-later
+baloo	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+baloo-widgets	26.08.3-1	aarch64	LGPL-2.0-or-later
+base	3-3	any	GPL
+bash	5.3.20-1	aarch64	GPL-3.0-or-later
+benchmark	1.10.0-1	aarch64	Apache-2.0
+binutils	2.46+r70+g155188ea10a7-1	aarch64	GPL-2.0-or-later, GPL-3.0-or-later, LGPL-2.0-or-later, LGPL-3.0-or-later, GFDL-1.3, FSFAP
+bluez-libs	5.88-1	aarch64	LGPL-2.1-only
+breeze	6.8.4-1	aarch64	LGPL-2.0-or-later
+breeze-cursors	6.8.4-1	aarch64	LGPL-2.0-or-later
+breeze-icons	6.32.0-1	aarch64	LGPL-3.0-or-later, LGPL-2.1-only
+brotli	1.2.1-1	aarch64	MIT
+bubblewrap	0.13.1-1	aarch64	LGPL-2.1-or-later
+bzip2	1.0.8-6	aarch64	BSD
+ca-certificates	20240618-1	any	GPL-2.0-or-later
+ca-certificates-mozilla	3.135-1	aarch64	MPL-2.0
+ca-certificates-utils	20240618-1	any	GPL-2.0-or-later
+cairo	1.18.6-1	aarch64	LGPL-2.1-only OR MPL-1.1
+cfitsio	1:4.7.0-1	aarch64	LicenseRef-cfitsio
+cifs-utils	7.9-1	aarch64	GPL-3.0-or-later
+cjson	1.7.19-1	aarch64	MIT
+convertlit	1.8-13	aarch64	GPL-2.0-or-later
+coreutils	9.12-3	aarch64	GPL-3.0-or-later, GFDL-1.3-or-later
+cryptsetup	2.8.9-1	aarch64	GPL-2.0-or-later
+curl	8.23.0-2	aarch64	curl
+cxx-rust-cssparser	1.1.0-1	aarch64	LGPL-2.1-only, LGPL-3.0-only
+dav1d	1.5.5-1	aarch64	BSD-2-Clause
+db5.3	5.3.28-7	aarch64	Sleepycat
+dbus	1.16.4-1	aarch64	AFL-2.1 OR GPL-2.0-or-later
+dbus-broker	37-3	aarch64	Apache-2.0
+dbus-broker-units	37-3	aarch64	Apache-2.0
+dbus-units	37-3	aarch64	CC0-1.0
+dconf	51.0-1	aarch64	LGPL-2.1-or-later
+ddcutil	3.0.2-1	aarch64	GPL-2.0-or-later
+default-cursors	3-1	any	CC0-1.0
+desktop-file-utils	0.29-1	aarch64	GPL-2.0-or-later
+device-mapper	2.03.44-1	aarch64	GPL-2.0-only, LGPL-2.1-only
+dolphin	26.08.3-1	aarch64	LGPL-2.0-or-later
+double-conversion	3.4.0-1	aarch64	BSD-3-Clause
+duktape	2.7.0-7	aarch64	MIT
+e2fsprogs	1.47.4-1	aarch64	GPL, LGPL, MIT
+ebook-tools	0.2.2-9	aarch64	MIT
+editorconfig-core-c	0.12.11-1	aarch64	BSD-3-Clause
+exiv2	0.28.9-1	aarch64	GPL-2.0-or-later
+expat	2.11.0-1	aarch64	MIT
+faad2	2.11.4-1	aarch64	GPL-2.0-or-later
+ffmpeg	2:9.1-2	aarch64	GPL-3.0-only
+fftw	3.3.11-1	aarch64	GPL-2.0-or-later
+file	5.48-1	aarch64	BSD-2-Clause-Darwin
+filesystem	2025.10.12-1	any	0BSD
+findutils	4.11.0-1	aarch64	GPL-3.0-or-later
+flac	1.5.0-1	aarch64	BSD-3-Clause, GPL-2.0-or-later
+fontconfig	2:2.18.4-1	aarch64	HPND AND Unicode-DFS-2016
+frameworkintegration	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+freetype2	2.15.0-1	aarch64	FTL OR GPL-2.0-or-later
+fribidi	1.0.18-1	aarch64	LGPL-2.1-or-later
+fuse-common	3.18.3-1	aarch64	GPL-2.0-only
+fuse3	3.18.3-1	aarch64	GPL-2.0-only, LGPL-2.1-only
+gawk	5.4.1-1	aarch64	GPL-3.0-or-later
+gcc-libs	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+gdbm	1.26-2	aarch64	GPL-3.0-or-later
+gdk-pixbuf2	2.44.8-1	aarch64	LGPL-2.0-or-later
+gettext	1.0-2	aarch64	GFDL-1.2-only, GPL-2.0-only, GPL-2.0-or-later, LGPL-2.0-only
+giflib	6.1.3-2	aarch64	MIT
+glib-networking	1:2.90.1-1	aarch64	LGPL-2.1-or-later
+glib2	2.90.2-1	aarch64	LGPL-2.1-or-later
+glibc	2.43+r22+g8362e8ce10b2-2	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+glslang	1:1.4.363.0-1	aarch64	BSD-3-Clause
+glycin	2.2.6-2	aarch64	MPL-2.0 OR LGPL-2.1-or-later
+gmp	6.3.0-3	aarch64	GPL-2.0-or-later, LGPL-3.0-or-later
+gnulib-l10n	20241231-1	any	LGPL-2.0-or-later
+gnupg	2.4.9-4	aarch64	BSD-2-Clause, BSD-3-Clause, BSD-4-Clause, CC0-1.0, GPL-2.0-or-later, GPL-3.0-or-later, LGPL-2.1-or-later, LGPL-3.0-or-later OR GPL-2.0-or-later, MIT, Unicode-TOU
+gnutls	3.8.14-1	aarch64	GPL-3.0-or-later AND LGPL-2.1-or-later
+gperftools	2.19.3-1	aarch64	BSD-3-Clause
+gpgme	2.3.1-1	aarch64	GPL-2.0-or-later, LGPL-2.0-or-later, LGPL-2.1-or-later, MIT
+gpgmepp	2.2.0-1	aarch64	LGPL-2.0-or-later
+graphene	1.10.8-2.1	aarch64	MIT
+graphite	1:1.3.15-1	aarch64	LGPL-2.1-or-later OR MPL-2.0 OR GPL-2.0-or-later
+grep	3.12-2	aarch64	GPL3
+gsettings-desktop-schemas	51.0-1	any	LGPL-2.1-or-later
+gsettings-system-schemas	51.0-1	any	LGPL-2.1-or-later
+gsm	1.0.24-1	aarch64	custom
+gst-plugins-base-libs	1.28.9-3	aarch64	LGPL-2.1-or-later
+gstreamer	1.28.9-3	aarch64	LGPL-2.1-or-later
+gtest	1.18.0-1	aarch64	BSD-3-Clause
+gtk-update-icon-cache	1:4.24.2-1	aarch64	LGPL-2.1-or-later
+gtk3	1:3.24.52-2	aarch64	LGPL-2.1-or-later
+gumbo-parser	0.14.1-1	aarch64	Apache-2.0
+gwenview	26.08.3-1	aarch64	GPL-2.0-or-later, LGPL-2.0-or-later
+gzip	1.15-1	aarch64	GPL-3.0-or-later
+harfbuzz	15.2.0-1	aarch64	MIT
+hdf5	2.3.0-1	aarch64	BSD-3-Clause
+hicolor-icon-theme	0.18-1	any	GPL-2.0-or-later
+hidapi	0.15.0-1	aarch64	GPL3, BSD, custom
+highway	1.4.0-1	aarch64	Apache-2.0 OR BSD-3-Clause
+hunspell	1.7.6-1	aarch64	LGPL-2.1-or-later OR GPL-2.0-or-later OR MPL-1.1
+hwdata	0.412-1	any	GPL-2.0-or-later
+hwloc	2.16.0-1	aarch64	BSD-3-Clause
+i2c-tools	4.4-4	aarch64	GPL
+iana-etc	20260617-1	any	custom:none
+icu	78.3-1	aarch64	LicenseRef-Unicode-3.0, BSD-2-Clause, BSD-3-Clause, NAIST-2003
+iio-sensor-proxy	3.9-1	aarch64	GPL-3.0-only
+imath	3.2.3-1	aarch64	BSD-3-Clause
+iproute2	7.3.0-1	aarch64	GPL-2.0-or-later
+iptables	1:1.8.13-1	aarch64	GPL-2.0-only
+iputils	20250605-1	aarch64	BSD-3-Clause, GPL-2.0-or-later
+iso-codes	4.20.1-1	any	LGPL-2.1-only
+jack2	1.9.22-2	aarch64	GPL-2.0-or-later, LGPL2.1
+jansson	2.15.1-1	aarch64	MIT
+jbigkit	2.2-1	aarch64	GPL-2.0-or-later
+json-c	0.19-1	aarch64	MIT
+json-glib	1.10.8-1	aarch64	LGPL-2.1-or-later
+kaccounts-integration	26.08.3-1	aarch64	GPL-2.0-or-later
+kactivitymanagerd	6.8.4-1	aarch64	LGPL-2.0-or-later
+karchive	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kate	26.08.3-1	aarch64	GPL-2.0-or-later, LGPL-2.0-or-later
+kauth	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kbd	2.10.0-1	aarch64	GPL-2.0-or-later
+kbookmarks	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kcmutils	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kcodecs	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kcolorpicker	0.3.1-6	aarch64	LGPL-3.0-only
+kcolorscheme	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kcompletion	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kconfig	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kconfigwidgets	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kcoreaddons	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kcrash	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kdbusaddons	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kde-cli-tools	6.8.4-1	aarch64	LGPL-2.0-or-later
+kdeclarative	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kdecoration	6.8.4-1	aarch64	LGPL-2.0-or-later
+kded	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kdesu	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kdnssd	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kdsoap	2.3.0-1	aarch64	GPL-3.0-or-later
+kdsoap-ws-discovery-client	0.4.0-3	aarch64	CC0-1.0, GPL-3.0-or-later
+keyutils	1.6.3-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+kfilemetadata	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kglobalaccel	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kglobalacceld	6.8.4-1	aarch64	LGPL-2.0-or-later
+kguiaddons	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kholidays	1:6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+ki18n	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kiconthemes	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kidletime	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kimageannotator	0.7.2-2	aarch64	LGPL-3.0-only
+kio	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kio-extras	26.08.3-1	aarch64	LGPL-2.0-or-later
+kio-fuse	5.1.1-2	aarch64	GPL-3.0-or-later
+kirigami	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kirigami-addons	1.16.2-1	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+kitemmodels	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kitemviews	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kjobwidgets	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kmenuedit	6.8.4-1	aarch64	LGPL-2.0-or-later
+kmod	34.4-1	aarch64	LGPL-2.1-or-later, GPL-2.0-or-later
+knewstuff	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+knighttime	6.8.4-1	aarch64	LGPL-2.0-or-later
+knotifications	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+knotifyconfig	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+konsole	26.08.3-1	aarch64	GPL-2.0-or-later, LGPL-2.0-or-later
+kpackage	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kparts	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kpipewire	6.8.4-1	aarch64	LGPL-2.0-or-later
+kpty	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kquickcharts	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+krb5	1.22.2-2	aarch64	custom
+krunner	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kscreenlocker	6.8.4-1	aarch64	LGPL-2.0-or-later
+kservice	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kstatusnotifieritem	6.32.0-1	aarch64	LGPL-2.0-or-later
+ksvg	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+ksystemstats	6.8.4-1	aarch64	LGPL-2.0-or-later
+ktexteditor	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+ktextwidgets	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kunitconversion	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kuserfeedback	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kwallet	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kwayland	6.8.4-1	aarch64	LGPL-2.0-or-later
+kwidgetsaddons	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kwin	6.8.4-1	aarch64	LGPL-2.0-or-later
+kwindowsystem	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+kxmlgui	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+l-smash	2.14.5-4	aarch64	custom
+lame	4.0-1	aarch64	LGPL-2.0-only
+layer-shell-qt	6.8.4-1	aarch64	GPL-2.0-or-later, LGPL-2.0-or-later
+lcms2	2.20-1	aarch64	MIT
+ldb	2:4.25.1-1	aarch64	GPL-3.0-or-later
+leancrypto	1.9.1-1	aarch64	GPL-2.0-or-later, LicenseRef-BSDvariant, LicenseRef-leancrypto
+libaccounts-glib	1.27-3	aarch64	LGPL-2.1-or-later
+libaccounts-qt	1.17-2	aarch64	LGPL-2.1-or-later
+libaec	1.1.8-1	aarch64	BSD-2-Clause
+libarchive	3.8.11-2	aarch64	BSD-2-Clause, BSD-4-Clause-UC, Apache-2.0 OR CC0-1.0 OR OpenSSL
+libasan	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+libass	0.17.5-1	aarch64	BSD
+libassuan	3.0.0-1	aarch64	FSFULLR, GPL-2.0-or-later, LGPL-2.1-or-later
+libasyncns	1:0.8+r3+g68cd5af-3	aarch64	LGPL
+libatasmart	0.19-8	aarch64	LGPL-2.1-or-later
+libatomic	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+libavc1394	0.5.4-7	aarch64	GPL-2.0-or-later AND LGPL-2.1-or-later
+libb2	0.98.1-3	aarch64	CC0-1.0
+libblake3	1.8.7-1	aarch64	CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception
+libblockdev	3.6.0-1	aarch64	LGPL-2.1-or-later
+libblockdev-crypto	3.6.0-1	aarch64	LGPL-2.1-or-later
+libblockdev-fs	3.6.0-1	aarch64	LGPL-2.1-or-later
+libblockdev-loop	3.6.0-1	aarch64	LGPL-2.1-or-later
+libblockdev-mdraid	3.6.0-1	aarch64	LGPL-2.1-or-later
+libblockdev-nvme	3.6.0-1	aarch64	LGPL-2.1-or-later
+libblockdev-part	3.6.0-1	aarch64	LGPL-2.1-or-later
+libblockdev-smart	3.6.0-1	aarch64	LGPL-2.1-or-later
+libblockdev-swap	3.6.0-1	aarch64	LGPL-2.1-or-later
+libbluray	1.5.1-1	aarch64	LGPL-2.1-only
+libbpf	1.8.0-1	aarch64	LGPL-2.1-only OR BSD-2-Clause
+libbs2b	3.1.0-11	aarch64	MIT
+libbsd	0.12.2-2	aarch64	custom
+libbytesize	2.12-3	aarch64	LGPL-2.1-or-later
+libcanberra	1:0.30+r2+gc0620e4-6	aarch64	LGPL-2.1-or-later
+libcap	2.78-1	aarch64	BSD-3-Clause OR GPL-2.0-only
+libcap-ng	1.0-1	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+libcgif	0.5.4-1	aarch64	MIT
+libcloudproviders	0.4.2-1	aarch64	LGPL-3.0-or-later
+libcolord	1.4.8-2	aarch64	GPL-2.0-or-later
+libcups	2:2.4.20-2	aarch64	Apache-2.0 WITH LLVM-exception AND BSD-3-Clause AND Zlib AND BSD-2-Clause
+libdaemon	0.14-6	aarch64	LGPL
+libdatrie	0.2.14-1	aarch64	LGPL-2.1-or-later
+libdecor	0.2.5-1	aarch64	MIT
+libdeflate	1.26-1	aarch64	MIT
+libdisplay-info	0.3.0-1	aarch64	MIT
+libdmtx	0.7.8-1	aarch64	LicenseRef-libdmtx
+libdovi	3.4.0-1	aarch64	MIT
+libdrm	2.4.134-1	aarch64	MIT
+libdvdnav	7.0.0-1	aarch64	GPL-2.0-or-later
+libdvdread	7.1.1-1	aarch64	GPL-2.0-or-later
+libebml	1.4.7-1	aarch64	LGPL-2.1-only
+libebur128	1.2.6-2	aarch64	MIT
+libedit	20260512_3.1-1	aarch64	BSD-3-Clause
+libei	1.6.0-2	aarch64	MIT
+libelf	0.197-1	aarch64	GPL-2.0-or-later OR LGPL-3.0-or-later
+libepoxy	1.5.10-3	aarch64	MIT
+libevdev	1.14.0-1	aarch64	MIT
+libevent	2.1.13-3	aarch64	BSD-3-Clause-Modification
+libexif	0.6.26-1	aarch64	LGPL
+libfdk-aac	3.0.0-1	aarch64	LicenseRef-Fraunhofer
+libffi	3.8.3-1	aarch64	MIT
+libfontenc	1.1.10-1	aarch64	MIT
+libfreeaptx	0.2.2-1	aarch64	LGPL-2.1-or-later
+libfyaml	0.9.6-3	aarch64	MIT
+libgcc	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+libgcrypt	1.12.4-1	aarch64	BSD-3-Clause, BSD-3-Clause OR GPL-2.0-only, GPL-2.0-or-later, LGPL-2.0-or-later, LGPL-2.1-or-later, X11, LicenseRef-scancode-public-domain, LicenseRef-OCB1
+libgfortran	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+libglvnd	1.7.0-3	aarch64	custom:BSD-like
+libgomp	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+libgpg-error	1.61-1	aarch64	LGPL-2.1-or-later, BSD-3-Clause OR LGPL-2.1-or-later, FSFULLR, GPL-2.0-or-later
+libgudev	238-4	aarch64	LGPL-2.1-or-later
+libice	1.1.2-1	aarch64	MIT-open-group
+libidn2	2.3.8-1	aarch64	GPL2, LGPL3
+libiec61883	1.2.0-9	aarch64	LGPL
+libimagequant	4.4.1-2	aarch64	GPL-3.0-or-later, ISC, BSD-2-Clause
+libimobiledevice	1.4.0-3	aarch64	LGPL-2.1-or-later
+libimobiledevice-glue	1.3.2-1	aarch64	LGPL-2.1-or-later
+libinih	62-2	aarch64	BSD-3-Clause
+libinput	1.32.0-2	aarch64	MIT
+libjpeg-turbo	3.2.1-1	aarch64	BSD-3-Clause, IJG
+libjxl	0.13.0-1	aarch64	BSD-3-Clause
+libkdcraw	26.08.3-1	aarch64	GPL-2.0-or-later, LGPL-2.0-or-later
+libkexiv2	26.08.3-1	aarch64	GPL-2.0-or-later, LGPL-2.0-or-later
+libksba	1.8.1-1	aarch64	GPL-2.0-only, GPL-3.0-only, LGPL-3.0-only
+libkscreen	6.8.4-1	aarch64	LGPL-2.0-or-later
+libksysguard	6.8.4-1	aarch64	LGPL-2.0-or-later
+liblc3	1.1.3-2	aarch64	Apache-2.0
+libldac	2.0.2.6-1	aarch64	Apache-2.0
+libldap	2.7.2-3	aarch64	OLDAP-2.8
+liblsan	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+libmakepkg-dropins	20-2	any	GPL-2.0-or-later
+libmatio	1.5.30-1	aarch64	BSD-2-Clause
+libmatroska	1.7.2-2	aarch64	LGPL2.1
+libmbim	1.34.0-2	aarch64	GPL-2.0-or-later
+libmd	1.3.0-1	aarch64	BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND CC-PDM-1.0
+libmicrohttpd	1.0.11-1	aarch64	LGPL-2.1-or-later
+libmnl	1.0.5-2	aarch64	LGPL2.1
+libmodplug	0.8.9.2-1	aarch64	LicenseRef-PublicDomain
+libmtp	1.1.23-1	aarch64	LGPL-2.1-or-later
+libmysofa	1.3.5-1	aarch64	BSD-3-Clause
+libnetfilter_conntrack	1.1.1-1	aarch64	GPL-2.0-or-later
+libnfnetlink	1.0.2-2	aarch64	GPL
+libnftnl	1.3.2-1	aarch64	GPL-2.0-or-later
+libnghttp2	1.71.0-1	aarch64	MIT
+libnghttp3	1.19.0-1	aarch64	MIT
+libngtcp2	1.26.0-2	aarch64	MIT
+libnl	3.12.0-1	aarch64	LGPL-2.1-only
+libnotify	0.8.9-1	aarch64	LGPL-2.1-or-later
+libnsl	2.0.1-2	aarch64	LGPL-2.1-only
+libnvme	1.16.2-3	aarch64	LGPL-2.1-only
+libobjc	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+libogg	1.3.6-1	aarch64	BSD
+libopenmpt	0.8.10-1	aarch64	BSD-3-Clause
+libp11-kit	0.26.6-1	aarch64	BSD-3-Clause
+libpcap	1.11.1-1	aarch64	BSD-3-Clause
+libpciaccess	0.19-1	aarch64	LicenseRef-libpciaccess
+libpgm	5.3.128-4	aarch64	LGPL-2.1-or-later
+libpipewire	1:1.6.12-1	aarch64	MIT
+libplacebo	7.387.0-1	aarch64	LGPL-2.1-or-later
+libplasma	6.8.4-1	aarch64	LGPL-2.0-or-later
+libplist	2.7.0-3	aarch64	LGPL-2.1-or-later
+libpng	1.6.59-1	aarch64	libpng-2.0
+libproxy	0.5.12-1	aarch64	LGPL-2.1-or-later
+libpsl	0.21.5-2	aarch64	MIT
+libpulse	17.0+r134+g77d25a1e6-2	aarch64	LGPL-2.1-or-later
+libqaccessibilityclient-qt6	0.6.0-4	aarch64	LGPL2.1
+libqalculate	5.13.2-1	aarch64	GPL-2.0-only
+libqmi	1.38.0-2	aarch64	GPL-2.0-or-later
+libqrtr-glib	1.4.0-2	aarch64	GPL-2.0-or-later
+libquadmath	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+libraw	0.22.3-1	aarch64	CDDL-1.0, LGPL-2.1-only
+libraw1394	2.1.2-4	aarch64	LGPL-2.1-only
+librewolf	162.0.1-1	aarch64	MPL-2.0, GPL-2.0-or-later
+librist	0.2.20-1	aarch64	BSD-2-Clause
+librsvg	2:2.63.4-1	aarch64	LGPL-2.1-or-later
+libsamplerate	0.2.2-3	aarch64	BSD
+libsasl	2.1.28-6	aarch64	BSD-3-Clause-Attribution
+libseccomp	2.6.2-1	aarch64	LGPL-2.1-only
+libsecret	0.21.8.2-1	aarch64	LGPL-2.1-or-later
+libshout	1:2.4.6-6	aarch64	LGPL
+libsm	1.2.6-1	aarch64	MIT, MIT-open-group
+libsndfile	1.2.2-4	aarch64	LGPL-2.1-or-later
+libsodium	1.0.22-1	aarch64	custom:ISC
+libsoup3	3.8.1-1	aarch64	LGPL-2.0-or-later
+libsoxr	0.1.3-5	aarch64	LGPL-2.1-only, LicenseRef-soxr
+libssc	0.4.4-1	aarch64	GPL-3.0-or-later
+libssh	0.12.2-2	aarch64	LGPL-2.1-or-later
+libssh2	1.11.1-8	aarch64	BSD-3-Clause
+libstdc++	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+libstemmer	3.2.1-1	aarch64	BSD-3-Clause
+libsysprof-capture	51.0-1	aarch64	BSD-2-Clause-Patent
+libtasn1	4.21.0-1	aarch64	GPL-3.0-or-later, LGPL-2.1-or-later, GFDL-1.3-or-later
+libtatsu	1.0.5-1	aarch64	LGPL-2.1-or-later
+libthai	0.1.30-1	aarch64	LGPL-2.1-or-later
+libtheora	1.2.0-1	aarch64	BSD-3-Clause
+libtiff	4.7.2-2	aarch64	libtiff
+libtirpc	1.3.8-1	aarch64	SISSL, BSD-3-Clause
+libtommath	1.3.0-2	aarch64	Unlicense
+libtool	2.6.0+r23+gb08cb0a0-1	aarch64	LGPL-2.0-or-later WITH Libtool-exception
+libtsan	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+libubsan	16.1.1+r12+g301eb08fa2c5-1	aarch64	GPL-3.0-or-later WITH GCC-exception-3.1, GFDL-1.3-or-later
+libunibreak	7.0-1	aarch64	custom:zlib/libpng
+libunistring	1.5-1	aarch64	GPL-2.0-or-later, LGPL-3.0-or-later
+libunwind	1.8.3-1	aarch64	MIT
+liburing	2.15-1	aarch64	GPL-2.0-only WITH Linux-syscall-note OR MIT, LGPL-2.0-or-later, MIT
+libusb	1.0.30-1	aarch64	LGPL-2.1-or-later
+libusbmuxd	2.1.1-2	aarch64	GPL-2.0-or-later AND LGPL-2.1-or-later
+libutempter	1.2.3-1	aarch64	LGPL-2.1-or-later
+libva	2.24.1-1	aarch64	MIT
+libvdpau	1.5-4	aarch64	MIT
+libverto	0.3.2-6	aarch64	MIT
+libvips	8.19.0-1	aarch64	LGPL-2.1-or-later
+libvlc	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+libvorbis	1.3.7-4	aarch64	BSD-3-Clause
+libvpx	1.17.0-1	aarch64	custom:BSD
+libwacom	2.20.1-1	aarch64	MIT
+libwbclient	2:4.25.1-1	aarch64	GPL-3.0-or-later
+libwebp	1.6.0-2	aarch64	BSD-3-Clause
+libwireplumber	0.5.19-1	aarch64	MIT
+libx11	1.8.14-1	aarch64	MIT AND X11
+libxau	1.0.12-1	aarch64	MIT-open-group
+libxaw	1.0.16-2	aarch64	MIT-open-group, X11, HPND, HPND-sell-variant, SMLNJ, NTP
+libxcb	1.17.0-1	aarch64	X11
+libxcomposite	0.4.7-1	aarch64	MIT, HPND-sell-variant
+libxcrypt	4.5.2-1	aarch64	LGPL
+libxcursor	1.2.3-1	aarch64	HPND-sell-variant
+libxcvt	0.1.3-1	aarch64	MIT, HPND-sell-variant
+libxdamage	1.1.7-1	aarch64	HPND-sell-variant
+libxdmcp	1.1.5-2	aarch64	MIT-open-group
+libxext	1.3.7-1	aarch64	LicenseRef-libxext
+libxfixes	6.0.2-1	aarch64	MIT, HPND-sell-variant
+libxfont2	2.0.10-1	aarch64	BSD-2-Clause, BSD-4-Clause-UC, HPND-sell-variant, MIT-open-group, SMLNJ, X11
+libxft	2.3.9-1	aarch64	HPND-sell-variant
+libxi	1.8.4-1	aarch64	MIT-open-group, SMLNJ, MIT
+libxinerama	1.1.6-1	aarch64	MIT, MIT-open-group, X11
+libxkbcommon	1.13.2-1	aarch64	MIT
+libxkbcommon-x11	1.13.2-1	aarch64	MIT
+libxkbfile	1.2.0-1	aarch64	LicenseRef-libxkbfile
+libxml2	2.15.4-1	aarch64	MIT
+libxmlb	0.3.30-1	aarch64	LGPL-2.1-only
+libxmu	1.3.1-1	aarch64	MIT-open-group AND SMLNJ AND X11 AND ISC
+libxpm	3.5.20-1	aarch64	MIT, X11-distribute-modifications-variant
+libxrandr	1.5.5-1	aarch64	HPND-sell-variant
+libxrender	0.9.13-1	aarch64	HPND-sell-variant
+libxshmfence	1.3.3-1	aarch64	HPND-sell-variant
+libxslt	1.1.45-3	aarch64	MIT
+libxss	1.2.5-1	aarch64	X11
+libxt	1.3.1-1	aarch64	MIT, HPND-sell-variant, SMLNJ, MIT-open-group, X11
+libxtst	1.2.6-1	aarch64	MIT-open-group, HPND-sell-variant, X11, HPND-doc, HPND-doc-sell
+libxv	1.0.13-1	aarch64	SMLNJ, HPND-sell-variant
+libxxf86vm	1.1.7-1	aarch64	X11-distribute-modifications-variant
+libzip	1.11.4-2	aarch64	BSD
+licenses	20240728-1	any	LicenseRef-None
+lilv	0.28.0-1	aarch64	0BSD OR ISC, ISC
+linux-api-headers	7.3-1	aarch64	GPL-2.0-only
+litehtml	0.10-2	aarch64	BSD-3-Clause
+llvm-libs	23.1.5-1.2	aarch64	Apache-2.0 WITH LLVM-exception
+lm_sensors	1:3.6.2-1	aarch64	GPL-2.0-only OR LGPL-2.1-only
+lmdb	0.9.35-1	aarch64	custom:OpenLDAP
+lua	5.5.1-1	aarch64	MIT
+lua51	5.1.5-13	aarch64	MIT
+lv2	1.18.10-2	aarch64	ISC
+lz4	1:1.11.1-1	aarch64	GPL-2.0-or-later
+lzo	2.10-5	aarch64	GPL
+mailcap	2.1.54-3	any	MIT
+mbedtls3	3.6.8-1	aarch64	Apache-2.0
+md4c	0.6.0-2	aarch64	MIT
+mdadm	4.6-2	aarch64	GPL-2.0-or-later
+media-player-info	26-1	any	BSD-3-Clause
+mesa	1:26.3.1-3	aarch64	MIT AND BSD-3-Clause AND SGI-B-2.0
+milou	6.8.4-1	aarch64	LGPL-2.0-or-later
+minizip	1:1.4-1	aarch64	Zlib
+mpdecimal	4.0.1-3	aarch64	BSD-2-Clause
+mpfr	4.2.2-1	aarch64	GPL-3.0-or-later, LGPL-3.0-or-later
+mpg123	1.34.1-1	aarch64	LGPL-2.1-only
+mtdev	1.1.7-1	aarch64	MIT
+ncurses	6.6-2	aarch64	MIT-open-group
+nettle	4.0-1	aarch64	LGPL-3.0-or-later OR GPL-2.0-or-later
+nftables	1:1.1.7-3	aarch64	GPL-2.0-only
+noto-fonts	1:2026.12.01-1	any	OFL-1.1-no-RFN
+noto-fonts-emoji	1:20260924-1	any	OFL-1.1-no-RFN
+npth	1.8-1	aarch64	LGPL-2.1-or-later
+nspr	4.41-1	aarch64	MPL-2.0
+nss	3.135-1	aarch64	MPL-2.0
+numactl	2.0.19-1	aarch64	GPL-2.0-only, LGPL-2.1-only
+ocean-sound-theme	6.8.4-1	any	LGPL-2.0-or-later
+ocl-icd	2.3.5-1	aarch64	BSD-2-Clause
+onetbb	2023.2.0-1	aarch64	Apache-2.0
+opencore-amr	0.1.6-2	aarch64	Apache
+openexr	3.5.5-1	aarch64	BSD-3-Clause
+openh264	2.7.0-1	aarch64	BSD-2-Clause
+openjpeg2	2.5.4-1	aarch64	BSD-2-Clause, MIT
+openjph	0.33.0-1	aarch64	BSD-2-Clause
+openssl	4.1.1-1	aarch64	Apache-2.0
+openssl-3	3.5.10-1	aarch64	Apache-2.0
+opus	1.6.1-1	aarch64	BSD-3-Clause
+orc	0.4.44-1	aarch64	BSD-3-Clause
+p11-kit	0.26.6-1	aarch64	BSD-3-Clause
+pacman	7.1.0.r9.g54d9411-4	aarch64	GPL-2.0-or-later
+pacman-mirrorlist	20261124-2	any	GPL
+pam	1.7.3-1	aarch64	GPL-2.0-only
+pambase	20260616-1	any	GPL-3.0-or-later
+pango	1:1.59.0-1	aarch64	LGPL-2.0-or-later
+parted	3.8-1	aarch64	GPL-3.0-or-later
+pciutils	3.15.0-1	aarch64	GPL-2.0-only
+pcre2	10.49-1	aarch64	BSD-2-Clause, BSD-3-Clause WITH PCRE2-exception
+perl	5.44.0-1	aarch64	Artistic-1.0-Perl, GPL-1.0-or-later
+pinentry	1.3.3-1	aarch64	GPL
+pipewire	1:1.6.12-1	aarch64	MIT, LGPL-2.1-or-later
+pipewire-audio	1:1.6.12-1	aarch64	MIT
+pipewire-pulse	1:1.6.12-1	aarch64	MIT
+pixman	0.46.4-1.1	aarch64	MIT
+plasma-activities	6.8.4-1	aarch64	LGPL-2.0-or-later
+plasma-activities-stats	6.8.4-1	aarch64	LGPL-2.0-or-later
+plasma-desktop	6.8.4-1	aarch64	LGPL-2.0-or-later
+plasma-integration	6.8.4-1	aarch64	LGPL-2.0-or-later
+plasma-pa	6.8.4-1	aarch64	LGPL-2.0-or-later
+plasma-workspace	6.8.4-1	aarch64	LGPL-2.0-or-later
+plasma5support	6.8.4-1	aarch64	LGPL-2.0-or-later
+polkit	128-1	aarch64	LGPL-2.0-or-later
+polkit-kde-agent	6.8.4-1	aarch64	LGPL-2.0-or-later
+polkit-qt6	0.201.1-1	aarch64	BSD-3-Clause, GPL-2.0-or-later, LGPL-2.0-or-later
+poppler	26.11.0-1	aarch64	GPL-2.0-only, GPL-3.0-or-later, LGPL-2.0-or-later, LGPL-2.1-or-later, MIT, HPND-sell-variant
+poppler-qt6	26.11.0-1	aarch64	GPL-2.0-only, GPL-3.0-or-later, LGPL-2.0-or-later, LGPL-2.1-or-later, MIT, HPND-sell-variant
+popt	1.19-2	aarch64	custom
+portaudio	1:19.7.0-4	aarch64	MIT
+powerdevil	6.8.4-1	aarch64	LGPL-2.0-or-later
+prison	6.32.0-1	aarch64	MIT
+procps-ng	4.0.7-1	aarch64	GPL, LGPL
+protobuf	36.1-1	aarch64	BSD-3-Clause
+protobuf-c	1.5.2-15	aarch64	BSD-2-Clause
+psmisc	23.7-2	aarch64	GPL
+pulseaudio-qt	1.9.0-1	aarch64	LGPL-2.1-only, LGPL-3.0-only
+purpose	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+python	3.14.10-1	aarch64	PSF-2.0
+qca-qt6	2.3.12-3	aarch64	LGPL-2.1-or-later
+qcoro	0.13.0-2	aarch64	MIT
+qqc2-breeze-style	6.8.4-1	aarch64	LGPL-2.0-or-later
+qqc2-desktop-style	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+qrencode	4.1.1-4	aarch64	GPL
+qt6-5compat	6.12.1-1.1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-base	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-declarative	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-location	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-multimedia	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-multimedia-ffmpeg	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-positioning	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-shadertools	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-speech	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-svg	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-tools	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-translations	6.12.1-1	any	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-virtualkeyboard	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-webchannel	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-webengine	6.140.0-2	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+qt6-websockets	6.12.1-1	aarch64	GPL-3.0-only, LGPL-3.0-only, LicenseRef-Qt-Commercial, Qt-GPL-exception-1.0
+re2	2:2025.11.05-6	aarch64	BSD-3-Clause
+readline	8.3.6-1	aarch64	GPL-3.0-or-later
+ripgrep	16.0.0-1	aarch64	MIT OR Unlicense
+ripgrep-all	0.10.10-3	aarch64	AGPL-3.0-or-later
+rubberband	4.0.0-2	aarch64	GPL-2.0-or-later
+sbc	2.2-1	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+sdl2-compat	2.32.74-1	aarch64	Zlib
+sdl3	3.4.22-1	aarch64	Zlib
+sed	4.10-2	aarch64	GPL-3.0-or-later
+serd	0.32.10-1	aarch64	0BSD OR ISC, BSD-3-Clause, ISC
+shaderc	2026.4-1	aarch64	Apache-2.0
+shadow	4.20.4.arch1-1	aarch64	0BSD, BSD-3-Clause
+shared-mime-info	2.5.1-2	aarch64	GPL-2.0-or-later
+signon-kwallet-extension	26.08.3-1	aarch64	LGPL-2.0-or-later
+signon-plugin-oauth2	0.25-4	aarch64	LGPL
+signon-ui	0.17+20231016-4	aarch64	GPL-3.0-only
+signond	8.61-3	aarch64	LGPL
+smbclient	2:4.25.1-1	aarch64	GPL-3.0-or-later
+snappy	1.3.1-1	aarch64	BSD-3-Clause
+sndio	1.11.0-1	aarch64	ISC
+solid	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+sonnet	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+sord	0.16.22-1	aarch64	ISC
+sound-theme-freedesktop	0.8-6	any	GPL-2.0-only, GPL-2.0-or-later, LGPL-2.0-or-later, CC-BY-SA-3.0, CC-BY-3.0, CC-BY-4.0
+spandsp	3.1.2-1	aarch64	LGPL-2.1-only
+speex	1.2.1-3	aarch64	BSD-3-Clause
+speexdsp	1.2.1-3	aarch64	BSD-3-Clause
+spirv-tools	1:1.4.363.0-1	aarch64	Apache-2.0
+sqlite	3.54.1-1	aarch64	LicenseRef-Sqlite
+sratom	0.6.22-1	aarch64	ISC
+srt	1.5.7-3	aarch64	MPL-2.0
+sudo	1.9.17.p2-7	aarch64	custom
+syndication	6.32.0-1	aarch64	LGPL-2.0-only, LGPL-3.0-only
+syntax-highlighting	6.32.0-1	aarch64	MIT
+systemd	262.2-1	aarch64	LGPL-2.1-or-later, CC0-1.0, GPL-2.0-or-later, MIT-0
+systemd-libs	262.2-1	aarch64	LGPL-2.1-or-later, CC0-1.0, GPL-2.0-or-later WITH Linux-syscall-note
+systemd-sysvcompat	262.2-1	aarch64	LGPL-2.1-or-later
+systemsettings	6.8.4-1	aarch64	LGPL-2.0-or-later
+taglib	2.3.2-1	aarch64	LGPL-2.1-only, MPL-1.1
+talloc	2.5.0-2	aarch64	GPL-3.0-or-later
+tar	1.35-5	aarch64	GPL-3.0-or-later
+tdb	1.4.15-2	aarch64	GPL-3.0-or-later
+tevent	1:0.17.2-2	aarch64	GPL-3.0-or-later
+tinysparql	3.12.0-1	aarch64	GPL-2.0-or-later
+tpm2-tss	4.2.2s-2	aarch64	BSD-2-Clause
+tslib	1.24-1	aarch64	LGPL-2.1-only
+ttf-dejavu	2.37+18+g9b5d1b2f-8	any	custom
+ttf-hack	3.003-7	any	custom:ttf-hack
+twolame	0.4.0-4	aarch64	LGPL2.1
+tzdata	2026f-1	aarch64	LicenseRef-tz
+udisks2	2.12.0-1	aarch64	GPL-2.0-or-later, LGPL-2.0-or-later
+union	6.8.4-1	aarch64	LGPL-2.1-only, OR, LGPL-3.0-only, OR, LicenseRef-KDE-Accepted-LGPL
+upower	1.91.5-1	aarch64	GPL-2.0-or-later
+util-linux	2.42.4-1	aarch64	BSD-2-Clause, BSD-3-Clause, BSD-4-Clause-UC, GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-or-later, ISC, LGPL-2.1-or-later, LicenseRef-PublicDomain
+util-linux-libs	2.42.4-1	aarch64	BSD-2-Clause, BSD-3-Clause, BSD-4-Clause-UC, GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-or-later, ISC, LGPL-2.1-or-later, LicenseRef-PublicDomain
+v4l-utils	1.32.0-2	aarch64	LGPL
+vapoursynth	81-1	aarch64	LGPL-2.1-or-later, OFL-1.1
+vid.stab	1.1.2-1	aarch64	GPL-2.0-or-later
+vlc	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-cli	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-gui-qt	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-a52dec	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-alsa	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-archive	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-dav1d	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-dbus	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-dbus-screensaver	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-faad2	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-flac	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-gnutls	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-inflate	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-journal	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-jpeg	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-lua	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-matroska	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-mpg123	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-ogg	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-opus	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-png	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-pulse	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-shout	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-speex	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-tag	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-theora	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-twolame	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-vorbis	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-vpx	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugin-xml	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugins-base	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+vlc-plugins-video-output	3.0.24-4	aarch64	GPL-2.0-or-later, LGPL-2.1-or-later
+volume_key	0.3.12-12	aarch64	GPL2
+vulkan-icd-loader	1.4.363.0-1	aarch64	Apache-2.0
+wayland	1.26.0-1	aarch64	MIT
+webrtc-audio-processing-1	1.3-6	aarch64	BSD-3-Clause
+wireplumber	0.5.19-1	aarch64	MIT
+x264	3:0.165.r3222.b35605a-2	aarch64	GPL-2.0-only
+x265	4.3-1	aarch64	GPL-2.0-or-later
+xcb-proto	1.17.0-4	any	X11-distribute-modifications-variant
+xcb-util	0.4.1-2	aarch64	X11-distribute-modifications-variant
+xcb-util-cursor	0.1.6-1	aarch64	MIT
+xcb-util-image	0.4.1-3	aarch64	X11-distribute-modifications-variant
+xcb-util-keysyms	0.4.1-5	aarch64	X11-distribute-modifications-variant
+xcb-util-renderutil	0.3.10-2	aarch64	X11-distribute-modifications-variant, HPND-sell-variant
+xcb-util-wm	0.4.2-2	aarch64	X11-distribute-modifications-variant
+xdg-desktop-portal	1.22.1-2	aarch64	LGPL-2.1-or-later
+xdg-desktop-portal-kde	6.8.4-1	aarch64	LGPL-2.0-or-later
+xdg-user-dirs	0.20-1	aarch64	GPL-2.0-or-later
+xdg-utils	1.2.1-2	any	MIT
+xkeyboard-config	2.49-1	any	LicenseRef-xkeyboard-config
+xorg-fonts-encodings	1.1.0-2	any	LicenseRef-xorg-fonts-encodings
+xorg-server-common	21.1.26-1	aarch64	LicenseRef-Adobe-Display-PostScript, BSD-3-Clause, LicenseRef-DEC-3-Clause, HPND, LicenseRef-HPND-sell-MIT-disclaimer-xserver, HPND-sell-variant, ICU, ISC, MIT, MIT-open-group, NTP, SGI-B-2.0, SMLNJ, X11, X11-distribute-modifications-variant
+xorg-setxkbmap	1.3.5-1	aarch64	HPND
+xorg-xkbcomp	1.5.0-1	aarch64	LicenseRef-xkbcomp
+xorg-xmessage	1.0.7-2	aarch64	X11
+xorg-xprop	1.2.8-1	aarch64	MIT-open-group
+xorg-xrdb	1.2.3-1	aarch64	MIT-open-group
+xorg-xwayland	24.1.15-1	aarch64	LicenseRef-Adobe-Display-PostScript, BSD-3-Clause, LicenseRef-DEC-3-Clause, HPND, LicenseRef-HPND-sell-MIT-disclaimer-xserver, HPND-sell-variant, ICU, ISC, MIT, MIT-open-group, NTP, SGI-B-2.0, SMLNJ, X11, X11-distribute-modifications-variant
+xorgproto	2026.1-1	any	BSD-2-Clause, HPND, HPND-sell-variant, ICU, MIT, MIT-open-group, SGI-B-2.0, SMLNJ, X11, X11-distribute-modifications-variant
+xvidcore	1.3.7-4	aarch64	GPL-2.0-only
+xxhash	0.8.4-1	aarch64	GPL2, BSD
+xz	5.8.5-1	aarch64	GPL-2.0-or-later AND 0BSD AND LicenseRef-Public-Domain AND LGPL-2.1-or-later
+zeromq	4.3.5-3	aarch64	MPL-2.0
+zimg	3.0.6-2	aarch64	WTFPL
+zint	2.16.0-2	aarch64	GPL-3.0-or-later
+zix	0.8.2-1	aarch64	0BSD OR ISC
+zlib	1:1.4-1	aarch64	Zlib
+zstd	1.6.0-1	aarch64	BSD-3-Clause, GPL-2.0-only
+zxing-cpp	3.2.1-1	aarch64	Apache-2.0

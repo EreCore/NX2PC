@@ -1,0 +1,151 @@
+--- a/src/gallium/drivers/softpipe/sp_tex_tile_cache.c
++++ b/src/gallium/drivers/softpipe/sp_tex_tile_cache.c
+@@ -47,19 +47,12 @@
+ sp_create_tex_tile_cache( struct pipe_context *pipe )
+ {
+    struct softpipe_tex_tile_cache *tc;
+-   uint pos;
+-
+    /* make sure max texture size works */
+    assert((TEX_TILE_SIZE << TEX_Y_BITS) >= (1 << (SP_MAX_TEXTURE_2D_LEVELS-1)));
+ 
+    tc = CALLOC_STRUCT( softpipe_tex_tile_cache );
+-   if (tc) {
++   if (tc)
+       tc->pipe = pipe;
+-      for (pos = 0; pos < ARRAY_SIZE(tc->entries); pos++) {
+-         tc->entries[pos].addr.bits.invalid = 1;
+-      }
+-      tc->last_tile = &tc->entries[0]; /* any tile */
+-   }
+    return tc;
+ }
+ 
+@@ -68,11 +61,7 @@
+ sp_destroy_tex_tile_cache(struct softpipe_tex_tile_cache *tc)
+ {
+    if (tc) {
+-      uint pos;
+-
+-      for (pos = 0; pos < ARRAY_SIZE(tc->entries); pos++) {
+-         /*assert(tc->entries[pos].x < 0);*/
+-      }
++      FREE(tc->entries);
+       if (tc->transfer) {
+          tc->pipe->texture_unmap(tc->pipe, tc->transfer);
+       }
+@@ -84,6 +73,16 @@
+    }
+ }
+ 
++static void
++invalidate_tiles(struct softpipe_tex_tile_cache *tc)
++{
++   tc->alloc_failed = false;
++   tc->last_tile = NULL;
++   if (tc->entries) {
++      for (unsigned i = 0; i < NUM_TEX_TILE_ENTRIES; i++)
++         tc->entries[i].addr.bits.invalid = 1;
++   }
++}
+ 
+ /**
+  * Invalidate all cached tiles for the cached texture.
+@@ -92,14 +91,9 @@
+ void
+ sp_tex_tile_cache_validate_texture(struct softpipe_tex_tile_cache *tc)
+ {
+-   unsigned i;
+-
+    assert(tc);
+    assert(tc->texture);
+-
+-   for (i = 0; i < ARRAY_SIZE(tc->entries); i++) {
+-      tc->entries[i].addr.bits.invalid = 1;
+-   }
++   invalidate_tiles(tc);
+ }
+ 
+ static bool
+@@ -124,8 +118,6 @@
+                                    struct pipe_sampler_view *view)
+ {
+    struct pipe_resource *texture = view ? view->texture : NULL;
+-   uint i;
+-
+    assert(!tc->transfer);
+ 
+    if (!sp_tex_tile_is_compat_view(tc, view)) {
+@@ -147,9 +139,7 @@
+ 
+       /* mark as entries as invalid/empty */
+       /* XXX we should try to avoid this when the teximage hasn't changed */
+-      for (i = 0; i < ARRAY_SIZE(tc->entries); i++) {
+-         tc->entries[i].addr.bits.invalid = 1;
+-      }
++      invalidate_tiles(tc);
+ 
+       tc->tex_z = -1; /* any invalid value here */
+    }
+@@ -165,13 +155,9 @@
+ void
+ sp_flush_tex_tile_cache(struct softpipe_tex_tile_cache *tc)
+ {
+-   int pos;
+-
+    if (tc->texture) {
+       /* caching a texture, mark all entries as empty */
+-      for (pos = 0; pos < ARRAY_SIZE(tc->entries); pos++) {
+-         tc->entries[pos].addr.bits.invalid = 1;
+-      }
++      invalidate_tiles(tc);
+       tc->tex_z = -1;
+    }
+ 
+@@ -206,7 +192,24 @@
+ {
+    struct softpipe_tex_cached_tile *tile;
+ 
+-   tile = tc->entries + tex_cache_pos( addr );
++   /* Allocate the full cache only for sampler slots actually used. Most
++    * slots in a context are unused. Retry allocation after invalidation. */
++   if (!tc->entries) {
++      if (!tc->alloc_failed) {
++         tc->entries = MALLOC(sizeof(*tc->entries) * NUM_TEX_TILE_ENTRIES);
++         if (tc->entries)
++            invalidate_tiles(tc);
++         else
++            tc->alloc_failed = true;
++      }
++      if (tc->alloc_failed) {
++         /* Filtering can hold pointers to several texels at once. Keep the
++          * failure value immutable until allocation can be retried. */
++         static const struct softpipe_tex_cached_tile empty_tile;
++         return &empty_tile;
++      }
++   }
++   tile = &tc->entries[tex_cache_pos(addr)];
+ 
+    if (addr.value != tile->addr.value) {
+ 
+--- a/src/gallium/drivers/softpipe/sp_tex_tile_cache.h
++++ b/src/gallium/drivers/softpipe/sp_tex_tile_cache.h
+@@ -88,7 +88,8 @@
+    struct pipe_resource *texture;  /**< if caching a texture */
+    unsigned timestamp;
+ 
+-   struct softpipe_tex_cached_tile entries[NUM_TEX_TILE_ENTRIES];
++   struct softpipe_tex_cached_tile *entries;
++   bool alloc_failed;
+ 
+    struct pipe_transfer *tex_trans;
+    void *tex_trans_map;
+@@ -150,7 +151,7 @@
+ sp_get_cached_tile_tex(struct softpipe_tex_tile_cache *tc, 
+                        union tex_tile_address addr )
+ {
+-   if (tc->last_tile->addr.value == addr.value)
++   if (tc->last_tile && tc->last_tile->addr.value == addr.value)
+       return tc->last_tile;
+ 
+    return sp_find_cached_tile_tex( tc, addr );

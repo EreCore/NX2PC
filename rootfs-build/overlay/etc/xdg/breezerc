@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC 0.6.3 (T04): Breeze (widget style + window decoration) for
+# software compositing. Look stays Breeze Dark; System Settings > Colors &
+# Themes > Application Style / Window Decorations overrides every value
+# (~/.config/breezerc).
+#
+# [Style] AnimationsEnabled: the Breeze widget style animates hover, focus,
+#   pressed and progress states with its own timers in every Qt Widgets
+#   program (Konsole, Dolphin, Kate, ...): each pointer move over a button or
+#   tab started a fade of several frames, each a repaint of the widget and a
+#   new buffer for KWin. Off: state changes are drawn in one frame.
+# MenuOpacity=100: opaque menus (a translucent menu needs blending of the
+#   whole menu area in KWin on every frame of the menu).
+# [Common] ShadowSize: the window shadow extends every window by up to
+#   ~64 px per side (ShadowLarge, the default). While a window is dragged KWin
+#   repaints the old and the new rectangle including the shadow, and blends
+#   the shadow textures on the CPU. ShadowSmall keeps the depth cue with a
+#   far smaller repaint area per drag frame.
+[Style]
+AnimationsEnabled=false
+MenuOpacity=100
+
+[Common]
+ShadowSize=ShadowSmall
+ShadowStrength=180

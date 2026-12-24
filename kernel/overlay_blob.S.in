@@ -1,0 +1,10 @@
+/* NX2Linux's guest files (tools/make-overlay.py), read by kernel/overlay.c */
+	.section .rodata.nx2overlay, "a"
+	.balign 16
+	.global nx2_overlay_blob
+nx2_overlay_blob:
+	.incbin "@NX2_OVERLAY_BIN@"
+	.global nx2_overlay_blob_end
+nx2_overlay_blob_end:
+	.byte 0
+	.section .note.GNU-stack, "", %progbits

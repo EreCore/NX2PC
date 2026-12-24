@@ -1,0 +1,50 @@
+--- a/arch/lkl/include/asm/unistd.h
++++ b/arch/lkl/include/asm/unistd.h
+@@ -5,6 +5,7 @@
+ __SYSCALL(__NR_nx2_exec, sys_nx2_exec)
+ __SYSCALL(__NR_nx2_signal_dequeue, sys_nx2_signal_dequeue)
+ __SYSCALL(__NR_nx2_flags_addr, sys_nx2_flags_addr)
++__SYSCALL(__NR_nx2_set_reaper, sys_nx2_set_reaper)
+ 
+ #define __SC_ASCII(t, a) #t "," #a
+ 
+--- a/arch/lkl/include/uapi/asm/unistd.h
++++ b/arch/lkl/include/uapi/asm/unistd.h
+@@ -20,3 +20,4 @@
+ #define __NR_nx2_exec			(__NR_arch_specific_syscall + 3)
+ #define __NR_nx2_signal_dequeue	(__NR_arch_specific_syscall + 4)
+ #define __NR_nx2_flags_addr		(__NR_arch_specific_syscall + 5)
++#define __NR_nx2_set_reaper		(__NR_arch_specific_syscall + 6)
+--- a/arch/lkl/kernel/syscalls.c
++++ b/arch/lkl/kernel/syscalls.c
+@@ -1,4 +1,5 @@
+ #include <linux/fdtable.h>
++#include <linux/pid_namespace.h>
+ #include <linux/file.h>
+ #include <linux/cred.h>
+ #include <linux/mount.h>
+@@ -27,6 +28,7 @@
+ static asmlinkage long sys_nx2_exec(int fd, const char __user *comm);
+ static asmlinkage long sys_nx2_signal_dequeue(struct siginfo __user *uinfo, struct sigaction __user *uact);
+ static asmlinkage long sys_nx2_flags_addr(void);
++static asmlinkage long sys_nx2_set_reaper(void);
+ int lkl_task_clone_from(int parent_pid, unsigned long flags);
+ int lkl_task_exit(int code, int group);
+ 
+@@ -371,6 +373,16 @@
+ 
+ /* Address of the calling task's thread flags: the runtime tests
+  * TIF_SIGPENDING there after each system call without another call. */
++/* LKL has no init (lkl_run_init sets child_reaper to NULL), so a process
++ * that ends while children of it still run made the kernel reparent them to
++ * NULL (forget_original_parent: crash). NX2Linux's host task calls this once:
++ * orphans become its children, and the runtime reaps them. */
++SYSCALL_DEFINE0(nx2_set_reaper)
++{
++	init_pid_ns.child_reaper = current;
++	return 0;
++}
++
+ SYSCALL_DEFINE0(nx2_flags_addr)
+ {
+ 	return (long)&current_thread_info()->flags;

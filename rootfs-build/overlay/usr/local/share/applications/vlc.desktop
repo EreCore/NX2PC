@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC: VLC is on the disk, but it needs X11, which is not here. This entry stands in for its own:
+# not in the start menu, and without kinds of files, so that a video does not open a program that
+# cannot start. Not Hidden=true: KDE then takes the other entry again.
+[Desktop Entry]
+Type=Application
+Name=VLC media player
+Icon=vlc
+Exec=/usr/bin/vlc --started-from-file %U
+NoDisplay=true

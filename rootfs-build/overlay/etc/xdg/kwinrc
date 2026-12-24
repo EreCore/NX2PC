@@ -1,0 +1,116 @@
+# NX2PC: KWin defaults (system-wide; ~/.config/kwinrc overrides them)
+# 0.6.3 (T04, tools/kde-tuning): the 0.6.2 file plus the startup feedback,
+# output/rotation animations, system bell and the game controller plugin
+# off, alt+tab without window highlighting, explicit OpenGL compositing.
+[org.kde.kdecoration2]
+library=org.kde.breeze
+theme=Breeze
+
+# Rendering is llvmpipe/softpipe until the T239 GPU path is active: every
+# animated frame is drawn by the CPU, and the effects that re-render the
+# background behind translucent surfaces are the most expensive. Window,
+# popup, desktop-switch and login/logout animations are off (kdeglobals sets
+# the animation speed to instant as well). System Settings > Window
+# Management > Desktop Effects turns any of them back on.
+# eis serves remote input through a desktop portal, which does not run on
+# NX2PC. screencast is needed: the window previews of the task bar are
+# KWin screencasts (PipeWire starts after KWin; KWin connects again with
+# the first preview, so its warning at the start is harmless).
+[Plugins]
+blurEnabled=false
+contrastEnabled=false
+blendchangesEnabled=false
+dialogparentEnabled=false
+dimscreenEnabled=false
+fadingpopupsEnabled=false
+frozenappEnabled=false
+fullscreenEnabled=false
+highlightwindowEnabled=false
+loginEnabled=false
+logoutEnabled=false
+maximizeEnabled=false
+scaleEnabled=false
+screenedgeEnabled=false
+sessionquitEnabled=false
+shakecursorEnabled=false
+slideEnabled=false
+slidingnotificationsEnabled=false
+slidingpopupsEnabled=false
+squashEnabled=false
+windowapertureEnabled=false
+screencastEnabled=true
+eisEnabled=false
+# 0.6.3: startupfeedback bounced an icon at the pointer for up to 10 s after
+# every program start (60 composited frames per second on the CPU while that
+# program loads - Konsole/Dolphin/System Settings need 8-12 s on the
+# console); klaunchrc switches the busy cursor off as well. kscreen,
+# outputlocator and screentransform animate output changes and rotation
+# (one fixed built-in display); systembell flashes the whole screen.
+startupfeedbackEnabled=false
+kscreenEnabled=false
+outputlocatorEnabled=false
+screentransformEnabled=false
+systembellEnabled=false
+# 0.6.3: KWin 6.8's game controller plugin watches evdev game pads through
+# udev/libevdev (idle inhibition while a pad is used); the console's
+# controllers reach the guest as NX2PC's keyboard/pointer devices.
+gamecontrollerEnabled=false
+# NX2PC 0.6.1: disable heavy QML effects and unused desktop/accessibility
+# plugins by default so KWin does not spin up Kirigami/PlasmaComponents3/Milou
+# during startup (~3.5 s and ~100 MiB saved). All remain re-enableable in
+# System Settings > Window Management > Desktop Effects / Accessibility.
+overviewEnabled=false
+windowviewEnabled=false
+tileseditorEnabled=false
+desktopgridEnabled=false
+zoomEnabled=false
+BounceKeysPluginEnabled=false
+KeyNotificationPluginEnabled=false
+MouseKeysPluginEnabled=false
+SlowKeysPluginEnabled=false
+StickyKeysPluginEnabled=false
+TouchpadShortcutsPluginEnabled=false
+buttonsrebindEnabled=false
+krunnerintegrationEnabled=false
+nightlightEnabled=false
+screenshotEnabled=false
+
+# KWin 6.8 tries Vulkan compositing first and only then OpenGL: on NX2PC
+# the Vulkan device (NX2's ICD) lacks the DRM/dma-buf extensions KWin needs
+# ("kwin_vulkan: Device ... misses required Vulkan extensions" at every
+# start), so OpenGL is named here. The T239 GPU path (nx2-gpu-env.sh)
+# selects OpenGL ES through KWIN_COMPOSE=O2ES, which takes precedence.
+# KWin 6.8 has no LatencyPolicy, MaxFPS or GLCore keys any more (removed in
+# KWin 6): frames follow the output's mode (60 Hz) and KWin's own render
+# time prediction. QPainter compositing is no option either: KWin 6.8's DRM
+# backend refuses it ("Could not fulfill the requested compositing mode in
+# KWIN_COMPOSE: 1. Exiting.", sandbox 0.6.3).
+[Compositing]
+Backend=OpenGL
+
+# Alt+Tab: no highlighting of the selected window (dims all other windows -
+# a full-screen repaint for every step through the list).
+[TabBox]
+HighlightWindows=false
+
+# The top left corner does not open the Overview: with the Joy-Con pointer
+# the corner is easy to hit, and the Overview is a full-screen QML scene
+# (seconds per frame in software). Meta+W still opens it.
+[Effect-overview]
+BorderActivate=9
+
+[Xwayland]
+Scale=1
+
+# No input method: the only on-screen keyboard is NX2PC's own, opened and
+# closed with Y on the controller (host/horizon/gfxmode.c).
+[Wayland]
+InputMethod=
+VirtualKeyboardEnabled=false
+
+[Windows]
+ElectricBorderTiling=true
+ElectricBorderMaximize=true
+
+[Outline]
+QmlPath=kwin/outline/plasma/outline.qml

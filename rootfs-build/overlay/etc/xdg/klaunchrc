@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC 0.6.3 (T04): no animated busy cursor while a program starts.
+#
+# KWin's startup feedback bounces an icon next to the pointer until the new
+# window appears (up to Timeout seconds). Programs need 8-12 s to start on
+# the console, and every bounce frame is composited on the CPU (llvmpipe)
+# while the CPU loads the very program the user waits for. The effect is off
+# in /etc/xdg/kwinrc as well (startupfeedbackEnabled=false).
+# The task manager's launch entry stays (TaskbarButton): the click still
+# shows at once that the program is starting.
+[FeedbackStyle]
+BusyCursor=false
+TaskbarButton=true
+
+[BusyCursorSettings]
+Bouncing=false
+Blinking=false
+Timeout=5
+
+[TaskbarButtonSettings]
+Timeout=15

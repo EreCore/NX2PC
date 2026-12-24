@@ -1,0 +1,184 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC LibreWolf launcher (also the Exec of librewolf.desktop):
+# Disables unsupported Linux namespaces/seccomp sandboxes, keeps LibreWolf and
+# its gfxtest helper on Wayland + LLVM-free Mesa/software WebRender (saving
+# ~222 MiB per process), and caps Rayon/arena concurrency to stay well within
+# the Switch 2 thread/RAM budget.
+export MOZ_DISABLE_CONTENT_SANDBOX=1
+export MOZ_DISABLE_RDD_SANDBOX=1
+export MOZ_DISABLE_GMP_SANDBOX=1
+export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
+export MOZ_DISABLE_UTILITY_SANDBOX=1
+export MOZ_ENABLE_WAYLAND="${MOZ_ENABLE_WAYLAND:-1}"
+# Talk to KWin directly: LibreWolf's Wayland proxy is one more thread that
+# copies every message (it guards against compositor queue overflows).
+export MOZ_DISABLE_WAYLAND_PROXY="${MOZ_DISABLE_WAYLAND_PROXY:-1}"
+export GTK_USE_PORTAL=0
+export GIO_USE_PORTALS=0
+export GDK_DEBUG=no-portals
+# No accessibility check over D-Bus: LibreWolf asks org.a11y.Bus whether a
+# screen reader runs, which started at-spi-bus-launcher and a third
+# dbus-daemon (7 threads) in every session. NO_AT_BRIDGE only covers GTK.
+export GNOME_ACCESSIBILITY="${GNOME_ACCESSIBILITY:-0}"
+# GSettings from memory and GIO without gvfs: no dconf worker, no D-Bus
+# connection to gvfsd with its GDBus and pool threads in every LibreWolf
+# process (KDE keeps GTK's settings in ~/.config/gtk-3.0/settings.ini;
+# LibreWolf reads web content itself, not through GIO).
+export GSETTINGS_BACKEND="${GSETTINGS_BACKEND:-memory}" GIO_USE_VFS="${GIO_USE_VFS:-local}"
+# No GIO modules at all (0.6.2). The variables above only choose among
+# modules GIO has already loaded: on the first GSettings access GIO loaded
+# every module in /usr/lib/gio/modules (no giomodule.cache on the disk) -
+# GnuTLS with its five libraries, dconf, then both proxy resolvers with
+# libproxy -> curl -> duktape (PAC JavaScript) -> OpenSSL -> Kerberos ->
+# libresolv: ~35 images mapped and unmapped again in the parent process.
+# On the console the game's process ended in that chain (hardware 0.6.1,
+# session 000025, last operation MapJitImage libresolv.so.2). LibreWolf uses
+# none of them: TLS is NSS, proxies are LibreWolf's own settings. GIO's
+# built-in implementations remain (memory settings, local files, direct
+# connections, the "unix" volume monitor).
+unset GIO_EXTRA_MODULES
+export GIO_MODULE_DIR=/usr/lib/nx2linux/gio-modules GIO_USE_PROXY_RESOLVER=dummy GIO_USE_TLS=dummy \
+	GIO_USE_VOLUME_MONITOR=unix
+# No crash reporter or crash helper process (a guest crash is reported by
+# NX2PC's diagnostics; minidumps cannot leave the console anyway).
+export MOZ_CRASHREPORTER_DISABLE=1
+# Wayland: no window icon decoding (see gfx/guest/libnx2_gtkicon.c).
+if [[ $MOZ_ENABLE_WAYLAND != 0 && -n ${WAYLAND_DISPLAY:-} && -r /usr/lib/nx2linux/libnx2_gtkicon.so ]]; then
+	export LD_PRELOAD=/usr/lib/nx2linux/libnx2_gtkicon.so${LD_PRELOAD:+:$LD_PRELOAD}
+fi
+export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"
+export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-1}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+export GALLIUM_DRIVER=softpipe
+unset MESA_LOADER_DRIVER_OVERRIDE
+mesa=/usr/lib/nx2linux/mesa/lib
+if [[ -r $mesa/libEGL_mesa.so.0 && -r $mesa/dri/kms_swrast_dri.so ]]; then
+	# Use LLVM-free Mesa exclusively for LibreWolf's software WebRender (strip
+	# /usr/lib/nx2linux/gpu so Mesa EGL and OunceVK-GL are never mixed).
+	export LD_LIBRARY_PATH=$mesa
+	export LIBGL_DRIVERS_PATH=$mesa/dri
+else
+	# Strip OunceVK-GL bridge if LibreWolf runs against system Mesa.
+	if [[ ${LD_LIBRARY_PATH:-} == */usr/lib/nx2linux/gpu* ]]; then
+		unset LD_LIBRARY_PATH
+	fi
+fi
+
+# uBlock Origin without its brake (first starts). It translates its lists
+# in LibreWolf's main process, holds every page back until it is done, and in
+# short sessions never kept the result: the next start began all over. These
+# settings reach it as the add-on's "managed storage", its profile stays as it
+# is. "initial" also takes its largest list (13 MB of malware addresses, half
+# of the work) out of the selection. uBlock reads the settings one start later,
+# so three starts bring them in; from then on the user's own selection counts.
+# ~/.config/nx2linux/ublock-original (any content) leaves uBlock alone.
+# Only bash builtins: every program started here costs a tenth of a second.
+ublock_light() {
+	local src=/usr/lib/nx2linux/ublock dst=/usr/lib/mozilla/managed-storage name='uBlock0@raymondhill.net'
+	local cfg=${XDG_CONFIG_HOME:-$HOME/.config} p c n=0 want=standard found='' new old=''
+	[[ -r $src/initial.json ]] || return
+	for p in "$LW_BASE"/*/extensions "$HOME"/.librewolf/*/extensions; do
+		[[ -f $p/$name.xpi ]] && found=1
+	done
+	# not installed yet (first start): uBlock is installed by policies.json
+	# during this start and reads the light settings right away
+	if [[ ! $found ]]; then
+		[[ -d $dst ]] || mkdir -p "$dst" || return
+		[[ -e $cfg/nx2linux/ublock-original || -s $dst/$name.json ]] || cp "$src/initial.json" "$dst/$name.json"
+		return
+	fi
+	# a click while LibreWolf runs only opens a window there
+	for p in /proc/[0-9]*/comm; do
+		read -r c 2>/dev/null <"$p" && [[ $c == librewolf || $c == librewolf-bin ]] && return
+	done
+	[[ -d $dst ]] || mkdir -p "$dst" || return
+	if [[ -e $cfg/nx2linux/ublock-original ]]; then
+		[[ -s $dst/$name.json ]] && : >"$dst/$name.json"
+		return
+	fi
+	[[ -r $cfg/nx2linux/ublock-starts ]] && read -r n <"$cfg/nx2linux/ublock-starts"
+	[[ $n =~ ^[0-9]$ ]] || n=0
+	if ((n < 3)); then
+		want=initial
+		[[ -d $cfg/nx2linux ]] || mkdir -p "$cfg/nx2linux"
+		echo $((n + 1)) >"$cfg/nx2linux/ublock-starts"
+	fi
+	new=$(<"$src/$want.json")
+	[[ -r $dst/$name.json ]] && old=$(<"$dst/$name.json")
+	[[ $new == "$old" ]] || printf '%s\n' "$new" >"$dst/$name.json"
+}
+# Ensure userChrome.css hides the sandbox-disabled infobar in fresh and existing
+# profiles (LKL lacks seccomp/namespaces, so this warning is expected).
+ensure_userchrome() {
+	local src=/usr/lib/nx2linux/librewolf/userChrome.css
+	local cfg=${XDG_CONFIG_HOME:-$HOME/.config}
+	local css= prof_arg='' custom=0 next=0 a p dir
+	[[ -r $src ]] || return
+	IFS= read -r -d '' css <"$src" || true
+	[[ -n $css ]] || return
+	for a in "$@"; do
+		if ((next)); then
+			prof_arg=$a
+			next=0
+			continue
+		fi
+		case $a in
+		--profile | -profile) next=1; custom=1 ;;
+		--profile=* | -profile=*) prof_arg=${a#*=}; custom=1 ;;
+		-P | -P=* | --CreateProfile | -CreateProfile | --ProfileManager | -ProfileManager) custom=1 ;;
+		esac
+	done
+	write_css() {
+		local d=$1
+		[[ -f $d/chrome/userChrome.css ]] && return
+		mkdir -p "$d/chrome" || return
+		printf '%s' "$css" >"$d/chrome/userChrome.css"
+	}
+	if [[ -n $prof_arg ]]; then
+		write_css "$prof_arg"
+		return
+	fi
+	for p in "$LW_BASE"/*/prefs.js "$LW_BASE"/*.default* "$HOME"/.librewolf/*/prefs.js "$HOME"/.librewolf/*.default*; do
+		[[ -e $p ]] || continue
+		dir=$p
+		[[ $dir == */prefs.js ]] && dir=${dir%/prefs.js}
+		[[ -d $dir ]] && write_css "$dir"
+	done
+	if (( !custom )) && [[ ! -e $LW_BASE/profiles.ini && ! -e $HOME/.librewolf/profiles.ini ]]; then
+		local base=$LW_BASE def=nx2pc.default-release
+		write_css "$base/$def"
+		printf '[General]\nStartWithLastProfile=1\nVersion=2\n\n[Profile0]\nName=default-release\nIsRelative=1\nPath=%s\nDefault=1\n\n[Install6C1CE26D3274EA5B]\nDefault=%s\nLocked=1\n' "$def" "$def" >"$base/profiles.ini"
+		printf '[6C1CE26D3274EA5B]\nDefault=%s\nLocked=1\n' "$def" >"$base/installs.ini"
+	fi
+}
+# Settings that came after librewolf.cfg was put on the disk; nx2pc.cfg has them
+# for new disks. Written once: what is changed there later stays.
+# - Short of memory, LibreWolf unloads tabs that wait in the background. It
+#   only did so after ten minutes without a look at them, only with 5 % left,
+#   and it stopped looking 5 s after the last key or click, just when a page
+#   loads. The tabs crashed instead (Switch 2, the 22nd of 32 heavy pages).
+# - One process less (JavaScript Oracle, 300 MiB): it only checks scripts that
+#   other sites send with the wrong type.
+# - The process of the "New Tab" page stays: it was started for every new tab.
+late_settings() {
+	local cfg=/usr/lib/librewolf/librewolf.cfg mark='NX2PC late settings 1' text=
+	[[ -w $cfg ]] || return
+	IFS= read -r -d '' text <"$cfg"
+	[[ -z $text || $text == *"$mark"* ]] && return
+	printf '%s\n' '' "// $mark" \
+		'defaultPref("browser.tabs.min_inactive_duration_before_unload", 30000);' \
+		'defaultPref("browser.low_commit_space_threshold_percent", 9);' \
+		'defaultPref("dom.events.user_interaction_interval", 120000);' \
+		'defaultPref("browser.opaqueResponseBlocking.javascriptValidator", false);' \
+		'defaultPref("dom.ipc.keepProcessesAlive.privilegedabout", 1);' >>"$cfg"
+}
+# LibreWolf keeps its profiles in $XDG_CONFIG_HOME/librewolf/librewolf (6C1CE26D3274EA5B:
+# the install hash of /usr/lib/librewolf, from its installs.ini).
+LW_BASE=${XDG_CONFIG_HOME:-$HOME/.config}/librewolf/librewolf
+ensure_userchrome "$@" 2>/dev/null
+ublock_light 2>/dev/null
+late_settings 2>/dev/null
+
+exec /usr/lib/librewolf/librewolf "$@"

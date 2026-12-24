@@ -1,0 +1,48 @@
+--- a/arch/lkl/kernel/syscalls.c
++++ b/arch/lkl/kernel/syscalls.c
+@@ -329,6 +329,8 @@
+  * would, and gives its siginfo and action (struct sigaction in this kernel's
+  * layout: handler, flags, mask). Ignored signals are dropped; SA_RESETHAND
+  * is applied. Returns the signal number, or 0 when none is pending. */
++void nx2_signal_stop(int signr);   /* kernel/signal.c */
++
+ SYSCALL_DEFINE2(nx2_signal_dequeue, struct siginfo __user *, uinfo, struct sigaction __user *, uact)
+ {
+ 	kernel_siginfo_t info;
+@@ -352,6 +354,12 @@
+ 			continue;
+ 		if (ka.sa.sa_handler == SIG_DFL && sig_kernel_ignore(sig))
+ 			continue;
++		if (ka.sa.sa_handler == SIG_DFL && sig_kernel_stop(sig)) {
++			/* job control: stop here as get_signal() would (the
++			 * parent is told, SIGCONT wakes us), then look again */
++			nx2_signal_stop(sig);
++			continue;
++		}
+ 		break;
+ 	}
+ 	if (copy_siginfo_to_user(uinfo, &info))
+--- a/kernel/signal.c
++++ b/kernel/signal.c
+@@ -2796,6 +2796,21 @@
+ 	}
+ }
+ 
++#ifdef CONFIG_LKL
++/* NX2Linux: the runtime delivers signals itself (arch/lkl/kernel/syscalls.c,
++ * nx2_signal_dequeue); a stop signal with the default action stops the task
++ * here exactly as get_signal() does. Returns after SIGCONT (or at once if the
++ * process group is orphaned, as POSIX wants for SIGTSTP/SIGTTIN/SIGTTOU). */
++void nx2_signal_stop(int signr)
++{
++	if (signr != SIGSTOP && is_current_pgrp_orphaned())
++		return;
++	spin_lock_irq(&current->sighand->siglock);
++	if (!do_signal_stop(signr))
++		spin_unlock_irq(&current->sighand->siglock);
++}
++#endif
++
+ bool get_signal(struct ksignal *ksig)
+ {
+ 	struct sighand_struct *sighand = current->sighand;

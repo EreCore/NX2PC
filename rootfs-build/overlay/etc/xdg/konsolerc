@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC 0.6.3 (T04): Konsole application defaults (system-wide;
+# ~/.config/konsolerc overrides them). The profile itself is
+# /usr/share/konsole/NX2.profile (no blinking/animated cursor, no bidi
+# shaping, no regex text filters, 2 000 lines of scrollback, opaque Breeze).
+[Desktop Entry]
+DefaultProfile=NX2.profile
+
+[General]
+ConfigVersion=1
+
+# No file thumbnails on hover (a KIO preview job per hovered file name).
+[ThumbnailsSettings]
+EnableThumbnails=false
+
+# Konsole remembers the window size per screen size; it opens with the size
+# of the last window instead of being resized after the first paint.
+[KonsoleWindow]
+RememberWindowSize=true
+SaveGeometryOnExit=true
+
+[MainWindow]
+StatusBar=Disabled
+ToolBarsMovable=Disabled

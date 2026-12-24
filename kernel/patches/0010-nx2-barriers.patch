@@ -1,0 +1,28 @@
+Subject: lkl: real memory barriers, for virtio devices on other CPUs
+
+The kernel is uniprocessor, its virtio devices are host threads. With plain
+compiler barriers virtqueue_get_buf() may read an entry of the used ring
+before the index that announces it, and complete the wrong request.
+
+--- /dev/null
++++ b/arch/lkl/include/asm/barrier.h
+@@ -0,0 +1,19 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _ASM_LKL_BARRIER_H
++#define _ASM_LKL_BARRIER_H
++
++/*
++ * The kernel itself is uniprocessor, but its virtio devices are threads of
++ * the host that run on other CPUs. virtio's barriers come from these (by way
++ * of __smp_rmb()); as plain compiler barriers they let the CPU read an entry
++ * of the used ring before the index that announces it.
++ */
++#if defined(__aarch64__)
++#define mb()	asm volatile("dmb ish" : : : "memory")
++#define rmb()	asm volatile("dmb ishld" : : : "memory")
++#define wmb()	asm volatile("dmb ishst" : : : "memory")
++#endif
++
++#include <asm-generic/barrier.h>
++
++#endif

@@ -1,0 +1,57 @@
+diff --git a/fs/ramfs/Makefile b/fs/ramfs/Makefile
+index d1198adb5..a0f3d7a63 100644
+--- a/fs/ramfs/Makefile
++++ b/fs/ramfs/Makefile
+@@ -7,4 +7,5 @@ obj-y += ramfs.o
+ 
+ file-mmu-y := file-nommu.o
+ file-mmu-$(CONFIG_MMU) := file-mmu.o
++file-mmu-$(CONFIG_LKL) := file-lkl.o
+ ramfs-objs += inode.o $(file-mmu-y)
+diff --git a/fs/ramfs/file-lkl.c b/fs/ramfs/file-lkl.c
+new file mode 100644
+index 000000000..ba28b084f
+--- /dev/null
++++ b/fs/ramfs/file-lkl.c
+@@ -0,0 +1,28 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/* NX2Linux: ramfs/tmpfs/memfd files for LKL.
++ *
++ * LKL is built without an MMU, where ramfs normally keeps every file in one
++ * physically contiguous allocation so that it can be mapped shared
++ * (file-nommu.c). Under LKL the kernel never maps files into a process: the
++ * runtime that runs the programs implements mmap itself. So the files keep
++ * their data in the page cache like on an MMU kernel, can grow to any size
++ * and memfd_create() works (file-nommu.c fails it with -EFBIG for size 0).
++ */
++#include <linux/fs.h>
++#include <linux/mm.h>
++#include <linux/ramfs.h>
++#include "internal.h"
++
++const struct file_operations ramfs_file_operations = {
++	.read_iter	= generic_file_read_iter,
++	.write_iter	= generic_file_write_iter,
++	.fsync		= noop_fsync,
++	.splice_read	= filemap_splice_read,
++	.splice_write	= iter_file_splice_write,
++	.llseek		= generic_file_llseek,
++};
++
++const struct inode_operations ramfs_file_inode_operations = {
++	.setattr	= simple_setattr,
++	.getattr	= simple_getattr,
++};
+diff --git a/include/linux/ramfs.h b/include/linux/ramfs.h
+index d506dc63d..353ad7869 100644
+--- a/include/linux/ramfs.h
++++ b/include/linux/ramfs.h
+@@ -9,7 +9,7 @@ struct inode *ramfs_get_inode(struct super_block *sb, const struct inode *dir,
+ extern int ramfs_init_fs_context(struct fs_context *fc);
+ extern void ramfs_kill_sb(struct super_block *sb);
+ 
+-#ifdef CONFIG_MMU
++#if defined(CONFIG_MMU) || defined(CONFIG_LKL)
+ static inline int
+ ramfs_nommu_expand_for_mapping(struct inode *inode, size_t newsize)
+ {

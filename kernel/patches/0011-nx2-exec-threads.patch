@@ -1,0 +1,47 @@
+--- a/arch/lkl/include/asm/unistd.h
++++ b/arch/lkl/include/asm/unistd.h
+@@ -8,6 +8,7 @@
+ __SYSCALL(__NR_nx2_set_reaper, sys_nx2_set_reaper)
+ __SYSCALL(__NR_nx2_dev_map, sys_nx2_dev_map)
+ __SYSCALL(__NR_nx2_zap_threads, sys_nx2_zap_threads)
++__SYSCALL(__NR_nx2_exec_threads, sys_nx2_exec_threads)
+
+ #define __SC_ASCII(t, a) #t "," #a
+
+--- a/arch/lkl/include/uapi/asm/unistd.h
++++ b/arch/lkl/include/uapi/asm/unistd.h
+@@ -23,3 +23,4 @@
+ #define __NR_nx2_set_reaper		(__NR_arch_specific_syscall + 6)
+ #define __NR_nx2_dev_map		(__NR_arch_specific_syscall + 7)
+ #define __NR_nx2_zap_threads		(__NR_arch_specific_syscall + 8)
++#define __NR_nx2_exec_threads		(__NR_arch_specific_syscall + 9)
+--- a/arch/lkl/kernel/syscalls.c
++++ b/arch/lkl/kernel/syscalls.c
+@@ -32,6 +32,7 @@
+ static asmlinkage long sys_nx2_set_reaper(void);
+ static asmlinkage long sys_nx2_dev_map(unsigned int fd, unsigned long len, unsigned long pgoff);
+ static asmlinkage long sys_nx2_zap_threads(int exit_code);
++static asmlinkage long sys_nx2_exec_threads(void);
+ int lkl_task_clone_from(int parent_pid, unsigned long flags);
+ int lkl_task_exit(int code, int group);
+
+@@ -417,4 +418,19 @@
+ }
+
++/* execve must interrupt siblings sleeping in LKL before the runtime
++ * can replace their address space. As in de_thread(), keep the calling
++ * task alive: setting SIGNAL_GROUP_EXIT would also kill the new image. */
++SYSCALL_DEFINE0(nx2_exec_threads)
++{
++	struct signal_struct *sig = current->signal;
++	int n = -EAGAIN;
++
++	spin_lock_irq(&current->sighand->siglock);
++	if (!(sig->flags & SIGNAL_GROUP_EXIT) && !sig->group_exec_task)
++		n = zap_other_threads(current);
++	spin_unlock_irq(&current->sighand->siglock);
++	return n;
++}
++
+ SYSCALL_DEFINE0(nx2_set_reaper)
+ {

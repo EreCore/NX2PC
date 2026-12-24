@@ -1,0 +1,17 @@
+--- a/drivers/video/fbdev/vfb.c
++++ b/drivers/video/fbdev/vfb.c
+@@ -432,7 +432,14 @@
+ 	/*
+ 	 * For real video cards we use ioremap.
+ 	 */
++#ifdef CONFIG_LKL
++	/* NX2Linux: no MMU and no process mm at boot (vmalloc_32_user takes
++	 * current->mm's lock); programs never map this memory - the runtime's
++	 * shared object of /dev/fb0 holds the pixels */
++	if (!(videomemory = vzalloc(size)))
++#else
+ 	if (!(videomemory = vmalloc_32_user(size)))
++#endif
+ 		return retval;
+ 
+ 	info = framebuffer_alloc(sizeof(u32) * 256, &dev->dev);

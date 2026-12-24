@@ -1,0 +1,55 @@
+--- a/arch/lkl/include/asm/unistd.h
++++ b/arch/lkl/include/asm/unistd.h
+@@ -7,6 +7,7 @@
+ __SYSCALL(__NR_nx2_flags_addr, sys_nx2_flags_addr)
+ __SYSCALL(__NR_nx2_set_reaper, sys_nx2_set_reaper)
+ __SYSCALL(__NR_nx2_dev_map, sys_nx2_dev_map)
++__SYSCALL(__NR_nx2_zap_threads, sys_nx2_zap_threads)
+ 
+ #define __SC_ASCII(t, a) #t "," #a
+ 
+--- a/arch/lkl/include/uapi/asm/unistd.h
++++ b/arch/lkl/include/uapi/asm/unistd.h
+@@ -22,3 +22,4 @@
+ #define __NR_nx2_flags_addr		(__NR_arch_specific_syscall + 5)
+ #define __NR_nx2_set_reaper		(__NR_arch_specific_syscall + 6)
+ #define __NR_nx2_dev_map		(__NR_arch_specific_syscall + 7)
++#define __NR_nx2_zap_threads		(__NR_arch_specific_syscall + 8)
+--- a/arch/lkl/kernel/syscalls.c
++++ b/arch/lkl/kernel/syscalls.c
+@@ -31,6 +31,7 @@
+ static asmlinkage long sys_nx2_flags_addr(void);
+ static asmlinkage long sys_nx2_set_reaper(void);
+ static asmlinkage long sys_nx2_dev_map(unsigned int fd, unsigned long len, unsigned long pgoff);
++static asmlinkage long sys_nx2_zap_threads(int exit_code);
+ int lkl_task_clone_from(int parent_pid, unsigned long flags);
+ int lkl_task_exit(int code, int group);
+ 
+@@ -394,6 +395,27 @@
+ 	return (long)fd_file(f)->f_op->get_unmapped_area(fd_file(f), 0, len, pgoff, MAP_SHARED);
+ }
+ 
++/* The start of do_group_exit() without do_exit(): NX2Linux's runtime ends a
++ * process thread by thread on the host side, but threads blocked in a
++ * system call (ppoll, read, epoll_wait ...) only notice when the kernel
++ * interrupts them. Marks the group exit with its code (as a wait status)
++ * and gives every other thread SIGKILL, as zap_other_threads() does; the
++ * last thread's lkl_task_exit() then finishes the group exit. */
++SYSCALL_DEFINE1(nx2_zap_threads, int, exit_code)
++{
++	struct signal_struct *sig = current->signal;
++	int n = 0;
++
++	spin_lock_irq(&current->sighand->siglock);
++	if (!(sig->flags & SIGNAL_GROUP_EXIT) && !sig->group_exec_task) {
++		sig->group_exit_code = exit_code;
++		sig->flags = SIGNAL_GROUP_EXIT;
++		n = zap_other_threads(current);
++	}
++	spin_unlock_irq(&current->sighand->siglock);
++	return n;
++}
++
+ SYSCALL_DEFINE0(nx2_set_reaper)
+ {
+ 	init_pid_ns.child_reaper = current;

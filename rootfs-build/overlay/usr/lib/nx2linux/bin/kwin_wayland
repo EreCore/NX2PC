@@ -1,0 +1,162 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC 0.6.1 KWin compositor graphics backend selector (zero-overhead fast path):
+#   1. gpu      (Switch 2 NVIDIA T239 via OunceVK Vulkan ICD + Mesa Zink, probed once & cached)
+#   2. llvmpipe (Multi-Core NEON/JIT via system Mesa + W^X JIT slabs — ~11x faster than softpipe)
+#   3. softpipe (bundled LLVM-free Mesa — 0.5.1 safe low-RAM fallback)
+#
+# Override via NX2_GFX_BACKEND=auto|gpu|llvmpipe|softpipe or ~/.config/nx2linux/gfx-backend.
+# Only kwin_wayland loads system Mesa/LLVM; Qt Quick apps stay on QT_QUICK_BACKEND=software.
+
+mesa=/usr/lib/nx2linux/mesa/lib
+gpu_dir=/usr/lib/nx2linux/gpu
+probe=/usr/lib/nx2linux/nx2-gfx-probe
+run_cache=/run/nx2linux-gfx-backend
+persist_dir=/run/nx2linux
+persist_cache=$persist_dir/gfx-ouncevk-gl-probe
+
+req="${NX2_GFX_BACKEND:-}"
+if [[ -z $req && -r ${HOME:-/root}/.config/nx2linux/gfx-backend ]]; then
+	read -r req < "${HOME:-/root}/.config/nx2linux/gfx-backend" || true
+fi
+req="${req:-auto}"
+
+if [[ ${NX2_MESA_SOFTPIPE:-auto} == force ]]; then
+	req=softpipe
+fi
+
+mem_total_kb=0
+if [[ -r /proc/meminfo ]]; then
+	while read -r k v _; do
+		if [[ $k == MemTotal: ]]; then
+			mem_total_kb=$v
+			break
+		fi
+	done < /proc/meminfo
+fi
+
+if [[ -n ${NX2_LP_THREADS:-} ]]; then
+	lp_threads="$NX2_LP_THREADS"
+elif (( mem_total_kb >= 200000 )); then
+	# MKW (512 MiB LKL RAM + M:N thread pool): 4 LLVMpipe threads deliver 2.5x
+	# faster window dragging (10.1 vs 4.0 FPS in sim) when software fallback runs.
+	lp_threads=4
+else
+	lp_threads=2
+fi
+chosen=""
+renderer=""
+
+probe_zink() {
+	[[ -r $gpu_dir/libEGL.so.1 && -r $gpu_dir/libGLESv2.so.2 && -r $gpu_dir/libgbm.so.1 && -x $probe ]] || return 1
+	local sig="$1" cached=""
+	if [[ -r $persist_cache ]]; then
+		read -r cached < "$persist_cache" || true
+		if [[ $cached == "ok:$sig" ]]; then
+			chosen=gpu
+			renderer="cached-ouncevk-gl"
+			return 0
+		fi
+		# Never short-circuit on stale fail: entries across driver updates.
+	fi
+	local out=""
+	out=$(GALLIUM_DRIVER=zink LD_LIBRARY_PATH="$gpu_dir" timeout 15 "$probe" --egl 2>&1) || return 1
+	mkdir -p "$persist_dir" 2>/dev/null || true
+	if [[ $out == OK*dmabuf_px=1\ * && $out != *softpipe* && $out != *llvmpipe* && $out != *"renderer=?"* ]]; then
+		printf 'ok:%s\n' "$sig" > "$persist_cache" 2>/dev/null || true
+		chosen=gpu
+		renderer=$out
+		return 0
+	fi
+	rm -f "$persist_cache" 2>/dev/null || true
+	echo "nx2-kwin: OunceVK-GL probe failed ($out), using software fallback" >&2
+	return 1
+}
+
+can_llvmpipe() {
+	[[ -r /usr/lib/dri/kms_swrast_dri.so && -r /usr/lib/libLLVM.so.23.1 ]]
+}
+
+if [[ $req == auto && -r $run_cache ]]; then
+	read -r cached_be < "$run_cache" || true
+	case "$cached_be" in
+		gpu|llvmpipe|softpipe) chosen=$cached_be ;;
+	esac
+fi
+
+if [[ -z $chosen ]]; then
+	egl_gles=0
+	drv_sig="none"
+	if [[ -x $probe ]]; then
+		info=$("$probe" --info 2>/dev/null) || info=""
+		[[ $info == *egl_gles=1* ]] && egl_gles=1
+		while IFS='=' read -r k v; do
+			[[ $k == driver ]] && drv_sig=$v
+		done <<< "$info"
+	fi
+
+	case "$req" in
+	gpu|zink)
+		if (( egl_gles == 1 )) && probe_zink "$drv_sig"; then
+			:
+		elif can_llvmpipe; then
+			chosen=llvmpipe
+		else
+			chosen=softpipe
+		fi
+		;;
+	llvmpipe)
+		if can_llvmpipe; then
+			chosen=llvmpipe
+		else
+			chosen=softpipe
+		fi
+		;;
+	softpipe)
+		chosen=softpipe
+		;;
+	*)
+		if (( egl_gles == 1 )) && probe_zink "$drv_sig"; then
+			:
+		elif (( mem_total_kb == 0 || mem_total_kb >= 180000 )) && can_llvmpipe; then
+			chosen=llvmpipe
+		else
+			chosen=softpipe
+		fi
+		;;
+	esac
+
+	if [[ $req == auto && -n $chosen && -w /run ]]; then
+		printf '%s\n' "$chosen" > "$run_cache" 2>/dev/null || true
+	fi
+fi
+
+case "$chosen" in
+gpu)
+	export LD_LIBRARY_PATH="$gpu_dir"
+	unset LIBGL_DRIVERS_PATH MESA_LOADER_DRIVER_OVERRIDE GALLIUM_DRIVER LIBGL_ALWAYS_SOFTWARE
+	export KWIN_COMPOSE=O2ES
+	export QT_OPENGL=es2
+	export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nx2_icd.aarch64.json
+	;;
+llvmpipe)
+	unset LD_LIBRARY_PATH LIBGL_DRIVERS_PATH MESA_LOADER_DRIVER_OVERRIDE
+	export GALLIUM_DRIVER=llvmpipe
+	export LP_NUM_THREADS="$lp_threads"
+	# Avoid LLVM 23.1 AArch64 MachineScheduler/RegisterClassInfo crash & cut shader JIT compile time
+	export GALLIVM_PERF="${NX2_GALLIVM_PERF:-nopt}"
+	# Avoid Mesa's background disk shader-cache thread (kwin_wa:disk$0) & extra SD writes
+	export MESA_SHADER_CACHE_DISABLE=1
+	;;
+*)
+	export GALLIUM_DRIVER=softpipe
+	if [[ -r $mesa/libEGL_mesa.so.0 && -r $mesa/dri/kms_swrast_dri.so ]]; then
+		export LD_LIBRARY_PATH=$mesa${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+		export LIBGL_DRIVERS_PATH=$mesa/dri
+	fi
+	;;
+esac
+
+[[ -x /usr/lib/nx2linux/bin/nx2-prof ]] && /usr/lib/nx2linux/bin/nx2-prof mark kwin_backend "$chosen (threads=$lp_threads)" 2>/dev/null || true
+echo "nx2-kwin: backend=$chosen (req=$req mem_kb=$mem_total_kb threads=$lp_threads) ${renderer:+| $renderer}" >&2
+exec /usr/bin/kwin_wayland "$@"

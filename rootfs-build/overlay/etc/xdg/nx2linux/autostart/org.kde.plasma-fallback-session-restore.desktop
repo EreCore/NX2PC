@@ -1,0 +1,9 @@
+# NX2PC: not started in the Plasma session on the console (every KDE
+# process costs ~150-200 MiB there: libraries are not shared between
+# processes). Overrides /etc/xdg/autostart/org.kde.plasma-fallback-session-restore.desktop through
+# XDG_CONFIG_DIRS (nx2-desktop.sh); a file of the same name in
+# ~/.config/autostart (System Settings > Autostart) takes precedence.
+[Desktop Entry]
+Type=Application
+Name=org.kde.plasma-fallback-session-restore
+Hidden=true

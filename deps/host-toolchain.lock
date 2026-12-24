@@ -1,0 +1,6 @@
+42b36d84981317c102d649ec80b6e6a45aef6da5291c90ac1c01ef331665c602  aarch64-linux-gnu-gcc-16.2.0-1-x86_64.pkg.tar.zst  aarch64-linux-gnu-gcc 16.2.0-1
+e897101616a45e8a4c72e3f0349eb14bd8f1422a86af504d6f0eb846c32c3d65  aarch64-linux-gnu-glibc-2.44-1-any.pkg.tar.zst  aarch64-linux-gnu-glibc 2.44-1
+db7e7e0829ff5c97b2d5e746dc1218d4ac8e11229b9eeae7b667b48be1260170  aarch64-linux-gnu-binutils-2.47-1-x86_64.pkg.tar.zst  aarch64-linux-gnu-binutils 2.47-1
+721307e67978f51c2b25a7401731bf8129e50c2f19e2bf7ab34e71c1e5fcdfde  aarch64-linux-gnu-linux-api-headers-7.0-1-any.pkg.tar.zst  aarch64-linux-gnu-linux-api-headers 7.0-1
+2cc771423fa4c38d4f557dddf29d15c082a156f71e4f7af498318dbb7bd6b775  qemu-user-static-11.1.3-1-x86_64.pkg.tar.zst  qemu-user-static 11.1.3-1
+b9e5f0d61a674c9be1a0608f3fcab766d989d9a002c37e55a74ccfc8e87027ab  bc-1.08.2-1-x86_64.pkg.tar.zst  bc 1.08.2-1
