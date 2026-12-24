@@ -11,7 +11,7 @@ static int fails, n;
 static char replies[256];
 static size_t nrep;
 
-#define CHECK(c, ...) do { n++; if (!(c)) { fails++; printf("FAILED %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+#define CHECK(c, ...) do { n++; if (!(c)) { fails++; printf("ERROR %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 static void rep(void *ctx, const char *d, size_t len)
 {
@@ -37,9 +37,9 @@ int main(void)
 	nx2vt_init(&vt, 20, 5, 50);
 	nx2vt_set_reply(&vt, rep, NULL);
 
-	w(&vt, "hello\r\nworld");
-	CHECK(!strcmp(row(&vt, 0), "hello") && !strcmp(row(&vt, 1), "world"), "CR LF: '%s' '%s'", row(&vt, 0), row(&vt, 1));
-	CHECK(vt.c.x == 5 && vt.c.y == 1, "cursor %d,%d", vt.c.x, vt.c.y);
+	w(&vt, "hallo\r\nwelt");
+	CHECK(!strcmp(row(&vt, 0), "hallo") && !strcmp(row(&vt, 1), "welt"), "CR LF: '%s' '%s'", row(&vt, 0), row(&vt, 1));
+	CHECK(vt.c.x == 4 && vt.c.y == 1, "cursor %d,%d", vt.c.x, vt.c.y);
 
 	w(&vt, "\x1b[2J\x1b[3;5HX");
 	CHECK(!strcmp(row(&vt, 2), "    X") && !strcmp(row(&vt, 0), ""), "CUP/ED: '%s'", row(&vt, 2));
@@ -96,8 +96,8 @@ int main(void)
 	CHECK(!strcmp(replies, "\x1b[2;3R\x1b[?62;22c"), "DSR/DA '%s'", replies + 1);
 
 	/* backspace, tab, title */
-	w(&vt, "\x1b[H\x1b[2Jab\bX\tY\x1b]0;Title\x07");
-	CHECK(!strcmp(row(&vt, 0), "aX      Y") && !strcmp(vt.title, "Title"), "BS/TAB/OSC '%s' '%s'", row(&vt, 0), vt.title);
+	w(&vt, "\x1b[H\x1b[2Jab\bX\tY\x1b]0;Titel\x07");
+	CHECK(!strcmp(row(&vt, 0), "aX      Y") && !strcmp(vt.title, "Titel"), "BS/TAB/OSC '%s' '%s'", row(&vt, 0), vt.title);
 
 	/* a sequence split over two writes */
 	w(&vt, "\x1b[H\x1b[2J\x1b[3");
@@ -126,7 +126,7 @@ int main(void)
 	kn = nx2_key_bytes(NX2K_BACKSPACE, 0, NX2_LAYOUT_DE, 0, k);
 	CHECK(kn == 1 && k[0] == 0x7f, "backspace");
 
-	/* on-screen keyboard: row 2 col 1 = 'a'; Ctrl then 'c' = ^C */
+	/* on-screen keyboard: row 2 col 1 = 'a'; Strg then 'c' = ^C */
 	struct nx2_osk o;
 	nx2_osk_init(&o);
 	nx2_osk_layout(&o, 1280, 720);
@@ -139,12 +139,13 @@ int main(void)
 	CHECK(r == 1 && k[0] == 3 && !o.ctrl, "osk ctrl-c %d %d", r, k[0]);
 	nx2_osk_move(&o, 0, 1);   /* down to the bottom row keeps the column roughly */
 	CHECK(o.row == 4, "osk move");
+
 	o.row = 1; o.col = 6;
-	CHECK(nx2_osk_press(&o, 0, k) == 1 && k[0] == 'y', "US on-screen layout");
-	o.layout = NX2_LAYOUT_DE;
-	CHECK(nx2_osk_press(&o, 0, k) == 1 && k[0] == 'z', "German on-screen layout");
-	o.col = 11;
-	CHECK(nx2_osk_press(&o, 0, k) == 2 && !memcmp(k, "ü", 2), "German on-screen umlaut");
+	CHECK(nx2_osk_press(&o, 0, k) == 1 && k[0] == 'y', "US Y");
+	o.row = 3; o.col = 2;
+	CHECK(nx2_osk_press(&o, 0, k) == 1 && k[0] == 'z', "US Z");
+	o.row = 0; o.col = 2; o.shift = 1;
+	CHECK(nx2_osk_press(&o, 0, k) == 1 && k[0] == '@', "US Shift+2");
 
 	/* drawing does not write outside the canvas */
 	static uint32_t px[300 * 120 + 64];

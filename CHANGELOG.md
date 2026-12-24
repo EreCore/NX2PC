@@ -1,11 +1,24 @@
 # Changelog
 
+## 0.5.5 – December 24, 2026
+
+First release under the name NX2PC. See the [README](README.md) for the reasons and the [release notes](https://github.com/EreCore/NX2PC/releases) for all details.
+
+- Renamed from NX2Linux to NX2PC. LibreWolf with uBlock Origin is included.
+- The desktop, video in `mpv` and 3D games are drawn by the graphics chip, through OunceVK and Zink. The desktop runs at 60 frames per second.
+- Added sound for all programs through PipeWire, PulseAudio and ALSA.
+- The Linux disk grows by itself from 8 GB up to 256 GB and always leaves a part of the microSD card free.
+- Installation without a PC installer: one ZIP file for the microSD card.
+- Programs see the real amount of free memory, unused memory is given back, and large program files are loaded once for all processes.
+- Clean return to the homebrew menu, no zombie processes, no standstill during downloads.
+- `pacman` creates its key ring when it is first used, no longer at the first start.
+
 ## 0.5.1 Beta 1 – Ready-to-Use
 
 - Added an online installer with a prebuilt NRO. Installation requires an x86-64 Arch Linux PC and internet access. Users need no compiler or console SDK.
 - The installer verifies Arch Linux ARM packages, prepares Plasma with US English by default and creates eight FAT32-compatible 1 GiB files. It checks every output file and refuses to replace an existing installation.
 - If a package has left the mirror, the installer checks a complete replacement set against the original package list, keyring and version constraints.
-- Added a [source archive](https://github.com/EreCore/NX2Linux/releases/download/v0.5.1-beta.1/NX2Linux-0.5.1-Beta-Sources.tar), [license information](docs/BETA-SOURCES.md) and a [setup guide](docs/BETA-INSTALL.md).
+- Added a [source archive](https://github.com/EreCore/NX2Linux/releases/download/v0.5.1-beta.1/NX2Linux-0.5.1-Beta-Sources.tar), [license information](https://github.com/EreCore/NX2PC/blob/v0.5.1-beta.1/docs/BETA-SOURCES.md) and a [setup guide](https://github.com/EreCore/NX2PC/blob/v0.5.1-beta.1/docs/BETA-INSTALL.md).
 - The private Beta candidate was successfully tested on a physical Nintendo Switch 2, including KDE Plasma startup under Mario Kart World.
 - The public online installer uses the same prebuilt NRO with ten updated guest packages. Hardware validation of that exact package selection remains pending.
 

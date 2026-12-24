@@ -1,0 +1,68 @@
+# NX2PC: kded6 reads kded5rc in KDE Frameworks 6 (upstream config filename).
+# Every module is a plugin with its own libraries, and NX2PC shares no
+# library between processes: kded6 held 146-206 images / 200-300 MiB without this.
+# Kept: statusnotifierwatcher (system tray icons), ktimezoned, screenreader,
+# plasma_accentcolor_service and the modules that load on demand only.
+# System Settings > Background Services can start or re-enable any of them
+# (that writes ~/.config/kded5rc, which overrides this file).
+
+[General]
+CheckUpdates=false
+CheckFileStamps=false
+
+[Module-appmenu]
+autoload=false
+
+[Module-audioshortcutsservice]
+autoload=false
+
+[Module-baloosearchmodule]
+autoload=false
+
+[Module-device_automounter]
+autoload=false
+
+[Module-devicenotifications]
+autoload=false
+
+[Module-donationmessage]
+autoload=false
+
+[Module-freespacenotifier]
+autoload=false
+
+[Module-kded_accounts]
+autoload=false
+
+[Module-lookandfeelautoswitcher]
+autoload=false
+
+[Module-mprisservice]
+autoload=false
+
+[Module-oom_notifier]
+autoload=false
+
+[Module-plasma_session_shortcuts]
+autoload=false
+
+[Module-remotenotifier]
+autoload=false
+
+[Module-smbwatcher]
+autoload=false
+
+[Module-trashdirnotify]
+autoload=false
+
+[Module-wpad_detector]
+autoload=false
+
+[Module-geotimezoned]
+autoload=false
+
+[Module-soliduiserver]
+autoload=false
+
+[Module-filenamesearchmodule]
+autoload=false

@@ -9,6 +9,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #include <lkl.h>
 
 #include "gfx.h"
@@ -57,6 +60,39 @@ static void udev_record(const char *node, const char *kind)
 	NX2_LOGI(INPUT, 16002, "udev record %s for %s", path, node);
 }
 
+/* ---- the vblank of the guest's display: the real screen's refresh ---- */
+static nx2h_thread_t refresh_thread;
+static volatile int refresh_run;
+
+static void refresh_loop(void *arg)
+{
+	(void)arg;
+	while (__atomic_load_n(&refresh_run, __ATOMIC_ACQUIRE)) {
+		nx2h_vsync_wait();
+		nx2k_vblank();
+	}
+	nx2h_vsync_close();
+}
+
+static void refresh_start(void)
+{
+	if (refresh_run)
+		return;
+	refresh_run = 1;
+	if (nx2h_thread_create(&refresh_thread, refresh_loop, NULL, NULL, 128 * 1024, -1)) {
+		refresh_run = 0;
+		NX2_LOGE(GFX, 16121, "no thread for the display's refresh: KWin gets no page flips");
+	}
+}
+
+static void refresh_stop(void)
+{
+	if (!refresh_run)
+		return;
+	__atomic_store_n(&refresh_run, 0, __ATOMIC_RELEASE);
+	nx2h_thread_join(refresh_thread);
+}
+
 int nx2_gfx_open(void)
 {
 	if (fb < 0) {
@@ -86,6 +122,7 @@ int nx2_gfx_open(void)
 	}
 	udev_record(nx2_input_keyboard_node(), "E:ID_INPUT_KEY=1\nE:ID_INPUT_KEYBOARD=1\n");
 	udev_record(nx2_input_pointer_node(), "E:ID_INPUT_MOUSE=1\n");
+	refresh_start();
 	/* the KMS device for KWin (nx2drm): seat0's graphics card */
 	struct lkl_stat st;
 	if (!lkl_sys_stat("/dev/dri/card0", &st)) {
@@ -133,6 +170,49 @@ static inline uint32_t out_px(uint32_t v, int rgba_out)
 	return rgba_out ? 0xff000000u | (v & 0xff) << 16 | (v & 0xff00) | (v >> 16 & 0xff) : v & 0xffffff;
 }
 
+static inline void copy_row_px(uint32_t *dst, const uint32_t *src, int n, int rgba_out)
+{
+	int x = 0;
+#if defined(__aarch64__)
+	if (rgba_out) {
+		const uint8x16_t opaque = vdupq_n_u8(0xff);
+		for (; x + 16 <= n; x += 16) {
+			/* Little-endian XRGB8888 bytes: [0]=B, [1]=G, [2]=R, [3]=X -> [0]=R, [1]=G, [2]=B, [3]=0xff */
+			uint8x16x4_t p = vld4q_u8((const uint8_t *)(src + x));
+			uint8x16_t b = p.val[0];
+			p.val[0] = p.val[2];
+			p.val[2] = b;
+			p.val[3] = opaque;
+			vst4q_u8((uint8_t *)(dst + x), p);
+		}
+	} else {
+		const uint32x4_t mask = vdupq_n_u32(0x00ffffffu);
+		for (; x + 16 <= n; x += 16) {
+			vst1q_u32(dst + x + 0, vandq_u32(vld1q_u32(src + x + 0), mask));
+			vst1q_u32(dst + x + 4, vandq_u32(vld1q_u32(src + x + 4), mask));
+			vst1q_u32(dst + x + 8, vandq_u32(vld1q_u32(src + x + 8), mask));
+			vst1q_u32(dst + x + 12, vandq_u32(vld1q_u32(src + x + 12), mask));
+		}
+	}
+#endif
+	for (; x < n; x++)
+		dst[x] = out_px(src[x], rgba_out);
+}
+
+int nx2_gfx_scanout_state(unsigned long *seq)
+{
+	struct nx2k_scanout so;
+	nx2k_scanout_acquire(&so);
+	int kms = so.vaddr != NULL;
+	unsigned long s = so.seq;
+	nx2k_scanout_release();
+	if (seq)
+		*seq = s;
+	if (kms)
+		return 1;
+	return pixels ? 0 : -1;
+}
+
 int nx2_gfx_compose(uint32_t *dst, unsigned dst_px, int rgba_out)
 {
 	struct nx2k_scanout so;
@@ -156,8 +236,7 @@ int nx2_gfx_compose(uint32_t *dst, unsigned dst_px, int rgba_out)
 			const uint32_t *s = (const uint32_t *)((const char *)so.vaddr + (size_t)(y - so.y) * so.pitch);
 			for (int x = 0; x < x0; x++)
 				d[x] = black;
-			for (int x = x0; x < x1; x++)
-				d[x] = out_px(s[x - so.x], rgba_out);
+			copy_row_px(d + x0, s + (x0 - so.x), x1 - x0, rgba_out);
 			for (int x = x1; x < NX2_GFX_W; x++)
 				d[x] = black;
 		}
@@ -171,8 +250,7 @@ int nx2_gfx_compose(uint32_t *dst, unsigned dst_px, int rgba_out)
 	for (int y = 0; y < NX2_GFX_H; y++) {
 		const uint32_t *s = pixels + (size_t)y * NX2_GFX_W;
 		uint32_t *d = dst + (size_t)y * dst_px;
-		for (int x = 0; x < NX2_GFX_W; x++)
-			d[x] = out_px(s[x], rgba_out);
+		copy_row_px(d, s, NX2_GFX_W, rgba_out);
 	}
 	return 0;
 }
@@ -193,24 +271,27 @@ int nx2_gfx_has_picture(void)
 long nx2_gfx_launch(const char *command, const char *xkb_layout, int out_fd)
 {
 	char cmd[768], layout[48];
-	/* nx2-caches.sh: caches pacman's hooks would have built (MIME, GSettings,
-	 * icons, fonts), once before the first graphical program */
+	/* nx2-session-pre.sh, sourced (no process of its own): runs nx2-caches.sh
+	 * (caches pacman's hooks would have built: MIME, GSettings, icons, fonts)
+	 * only when its stamp is old, and writes the session bus policy for
+	 * services switched off in the user's settings (splash screen,
+	 * accessibility bus) - before dbus-run-session starts that bus */
 	/* ulimit -s 2048: glibc gives every thread a stack of RLIMIT_STACK
-	 * (8 MiB); NX2Linux backs writable memory at once (no page faults), so a
+	 * (8 MiB); NX2PC backs writable memory at once (no page faults), so a
 	 * Plasma session with ~70 threads held ~560 MiB of stacks (sandbox
 	 * 0.5.0: 3970 of 4121 MiB used). 2 MiB per thread; main stacks stay 8 MiB. */
-	snprintf(cmd, sizeof(cmd), ". /etc/profile.d/locale.sh; /usr/lib/nx2linux/nx2-caches.sh; "
-		 "ulimit -s 2048; exec dbus-run-session -- %s", command);
+	snprintf(cmd, sizeof(cmd), ". /usr/lib/nx2linux/nx2-session-pre.sh; ulimit -s 2048; exec dbus-run-session -- %s",
+		 command);
 	snprintf(layout, sizeof(layout), "XKB_DEFAULT_LAYOUT=%s", xkb_layout && *xkb_layout ? xkb_layout : "us");
 	/* MALLOC_ARENA_MAX=2: glibc reserves 128 MiB of address space for every
-	 * further malloc arena (up to 8 per core and process), and NX2Linux keeps
+	 * further malloc arena (up to 8 per core and process), and NX2PC keeps
 	 * such PROT_NONE reservations in the 16 GiB image window (only there can
 	 * they become RW memory at a fixed address later). A Plasma session with
 	 * its many threaded processes used the window up (sandbox 0.5.0: 10 523
 	 * "no image address range" refusals, plasmashell could not load its
 	 * libraries). Two arenas per process: threads share them, memory use
 	 * drops too. */
-	char *envp[] = { "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin", "HOME=/root", "USER=root",
+	char *envp[] = { "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin", "HOME=/root", "LANG=en_US.UTF-8", "USER=root",
 			 "MALLOC_ARENA_MAX=2",
 			 "LOGNAME=root", "SHELL=/usr/bin/bash", "TERM=xterm-256color", "XDG_RUNTIME_DIR=/run/user/0",
 			 "QT_QPA_PLATFORM=linuxfb:fb=/dev/fb0", "QT_QUICK_BACKEND=software", "QT_QPA_FB_FORCE_FULLSCREEN=1",
@@ -267,29 +348,43 @@ int nx2_gfx_running(long pid, int *status)
 	return 1;
 }
 
-int nx2_gfx_stop(long pid, int wait_ms)
+int nx2_gfx_stop(long pid, int wait_ms, int limit_ms)
 {
 	if (pid <= 0)
 		return 0;
 	/* Give the session time to exit gracefully, then reap helpers too. */
+	NX2_OP(GFX, 16205, "session %ld: TERM", pid);
 	nx2_signal_session((int)pid, 15);
+	NX2_OP(GFX, 16206, "session %ld: reap", pid);
 	int done = 0;
-	for (int waited = 0; waited <= wait_ms + 10000; waited += 50) {
+	for (int waited = 0; waited <= limit_ms; waited += 50) {
 		nx2_reap_orphans();
+		if (!waited)
+			NX2_OP(GFX, 16211, "session %ld: join finished threads", pid);
 		nx2_reap_threads();
+		if (!waited)
+			NX2_OP(GFX, 16212, "session %ld: poll leader", pid);
 		if (!done)
 			done = !nx2_gfx_running(pid, NULL);
-		int alive = nx2_signal_session((int)pid, waited >= wait_ms ? 9 : 0);
+		if (!waited)
+			NX2_OP(GFX, 16213, "session %ld: wait for descendants, leader_done=%d", pid, done);
+		if (waited == wait_ms)
+			NX2_OP(GFX, 16207, "session %ld: stop remaining guests", pid);
+		int alive = nx2_signal_session((int)pid, waited >= wait_ms && (waited-wait_ms)%200 == 0 ? 9 : 0);
 		if (done && !alive && !nx2_session_pending((int)pid))
 			return 0;
 		nx2h_sleep_ns(50000000);
 	}
 	NX2_LOGW(GFX, 16112, "graphical session %ld did not stop in time", pid);
+	nx2_dump_threads("graphics stop");
+	nx2diag_flush(1);
 	return -1;
 }
 
 void nx2_gfx_close(void)
 {
+	NX2_OP(GFX, 16208, "release input and framebuffer");
+	refresh_stop();
 	nx2_input_close();
 	if (pixels)
 		nx2_shared_put(pixels);
@@ -297,4 +392,6 @@ void nx2_gfx_close(void)
 	if (fb >= 0)
 		lkl_sys_close(fb);
 	fb = -1;
+	NX2_OP(GFX, 16209, "join idle workers");
+	nx2_mn_drain_idle();
 }

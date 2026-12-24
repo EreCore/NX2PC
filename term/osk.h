@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * On-screen keyboard for controller and touch: US and German layouts with
- * shift and symbol layers, sticky Ctrl/Alt. Produces the same bytes as the USB
+ * On-screen keyboard for controller and touch: German layout with a shift
+ * and a symbol layer, sticky Ctrl/Alt. Produces the same bytes as the USB
  * keyboard path (keys.c).
  */
 #ifndef NX2_OSK_H
@@ -11,7 +11,6 @@
 
 struct nx2_osk {
 	int row, col;          /* selection */
-	int layout;            /* NX2_LAYOUT_US or NX2_LAYOUT_DE */
 	int shift, sym, ctrl, alt;   /* sticky: shift and Ctrl/Alt for one key */
 	int caps;              /* shift held as caps lock (Shift pressed twice) */
 	int x, y, w, h;        /* placement, set by nx2_osk_layout */

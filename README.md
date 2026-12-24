@@ -1,148 +1,168 @@
-# NX2Linux
+# NX2PC
 
-**Arch Linux ARM and KDE Plasma running locally on Nintendo Switch 2.**
+**Arch Linux ARM with the KDE Plasma desktop on Nintendo Switch 2. Formerly *NX2Linux*.**
 
-NX2Linux is an experimental open-source project that brings a Linux userspace, an interactive terminal and a graphical desktop to a compatible Nintendo Switch 2 homebrew environment. It uses an adapted Linux Kernel Library (LKL) and an ARM64 guest runtime. It runs locally on the console, not through remote desktop streaming, and does not replace the original console operating system.
+NX2PC is a homebrew application. It runs a complete Linux® environment on the console itself, with a desktop, a web browser, a terminal and a package manager. Nothing is streamed, the system software stays as it is, and the microSD card needs no extra partition.
 
-**Verified on physical Nintendo Switch 2 hardware:** the Linux terminal works successfully with both Mario Kart World and Civilization VII. The full KDE Plasma desktop runs under Mario Kart World, but remains experimental and slow. Full Plasma does not work under Civilization VII. These results were demonstrated with earlier development builds and successful KDE Plasma startup has since been confirmed with the private 0.5.1 Beta candidate.
+[Download](https://github.com/EreCore/NX2PC/releases) · [Installation](#installation) · [What works](#what-works) · [New since 0.5.1](#new-since-051) · [Manual](docs/MANUAL.md) · [Building from source](BUILDING.md)
 
-[Downloads and releases](https://github.com/EreCore/NX2Linux/releases) · [Beta installation](docs/BETA-INSTALL.md) · [Hardware test history](docs/HARDWARE-TESTS.md)
+> **Version 0.5.5** is the first release under the new name. If it is not in the [list of releases](https://github.com/EreCore/NX2PC/releases) yet, it is still being checked. The 0.5.1 pre-releases stay available there.
 
-![KDE Plasma running on physical Nintendo Switch 2 hardware](screenshots/hardware/05-plasma-desktop.jpg)
+![The Plasma desktop on the console with the performance display switched on](docs/images/desktop-on-console.png)
 
-*Physical hardware demonstration: KDE Plasma running locally on a docked Nintendo Switch 2 under Mario Kart World (development build).*
+*Taken on the console, development build of 24 December 2026. The performance display in the corner is off by default.*
 
-## NX2Linux 0.5.1 Beta – Ready-to-Use
+| Start menu | File manager | Browser |
+|---|---|---|
+| ![Start menu](docs/images/start-menu.png) | ![Dolphin, the file manager](docs/images/dolphin.png) | ![LibreWolf with its start page](docs/images/librewolf.png) |
 
-[Download the online installer](https://github.com/EreCore/NX2Linux/releases/download/v0.5.1-beta.1/NX2Linux-0.5.1-Beta-Online.tar.gz) · [SHA-256 checksums](https://github.com/EreCore/NX2Linux/releases/download/v0.5.1-beta.1/SHA256SUMS) · [Release notes](https://github.com/EreCore/NX2Linux/releases/tag/v0.5.1-beta.1) · [Corresponding sources](https://github.com/EreCore/NX2Linux/releases/download/v0.5.1-beta.1/NX2Linux-0.5.1-Beta-Sources.tar)
+*Taken in the simulator on a PC. They show the release as it looks on a new installation. The [photos of earlier builds](https://github.com/EreCore/NX2PC/tree/v0.5.1-beta.1/screenshots/hardware) stay available.*
 
-The NRO is prebuilt. Run one command on an **x86-64 Arch Linux PC with internet access** to download the guest packages and prepare KDE Plasma. No compiler or console SDK is needed. The installer creates a folder you can copy to a FAT32 card. See [Download and installation](#download-and-installation).
+## A new name and a new browser
 
-## Features
+**NX2Linux is now NX2PC.** Linux® is a registered trademark of Linus Torvalds. Using it in the name of a product takes a [license from the Linux Foundation](https://www.linuxfoundation.org/legal/the-linux-mark), and this project has none. The new name does without the mark. We still use the word to describe what the software runs.
 
-- Arch Linux ARM (AArch64) with an adapted Linux 6.18 kernel.
-- KDE Plasma 6.8.4 with KWin Wayland and Breeze Dark.
-- Interactive Bash terminal, shell scripts and Pacman package management.
-- Persistent 8 GiB Linux filesystem split into eight FAT32-compatible segments.
-- Networking, DNS and HTTPS through the existing console network connection.
-- Controller navigation, on-screen keyboard and virtual mouse pointer.
-- English by default, with eight selectable Linux locales and US/German keyboard layouts.
+**LibreWolf takes the place of Firefox.** Firefox® is a trademark of Mozilla. Whoever changes Firefox, even just its start page or settings, may pass it on under that name only with [Mozilla's permission](https://www.mozilla.org/en-US/foundation/trademarks/distribution-policy/). NX2PC has to change such settings, because the browser would otherwise need more memory and threads than the console has. Development builds after 0.5.1 included Firefox. This release includes [LibreWolf](https://librewolf.net) instead, an independent browser based on Firefox, with uBlock Origin.
 
-## Physical hardware demonstration
+These are the reasons of this project, not legal advice.
 
-These photographs show NX2Linux running on the developer's physical Nintendo Switch 2 in docked mode. They were provided on December 12, 2026 and show a development build, not a separately validated public RC1 build. The images are unmodified; no screen content has been replaced or translated. Some menu labels are in German because the developer's personal development environment used German. The public Local RC1 installer defaults to English.
+## Installation
 
-### 1. Linux terminal and guest system information
+**You need**
 
-| Interactive Linux terminal | Arch Linux ARM system information |
-| --- | --- |
-| ![NX2Linux terminal on physical hardware](screenshots/hardware/01-terminal.jpg) | ![Arch Linux ARM, Linux kernel, AArch64 and guest resource information](screenshots/hardware/02-system-information.jpg) |
+- a Nintendo Switch 2 that can already start homebrew applications. NX2PC does not include or explain any tool for this.
+- a FAT32 or exFAT microSD card with at least 10 GB of free space
+- **Mario Kart World** as the title through which you open the homebrew menu. The desktop needs its large memory. Other titles are not tested with this version.
 
-The system-information photograph shows the output of `/etc/os-release`, `uname`, `lscpu`, `free` and `df`. CPU count, memory and filesystem capacity describe the Linux guest environment, not the complete physical specifications of Nintendo Switch 2. Fastfetch was not installed in this development environment.
+**Step by step**
 
-### 2. NX2Linux menu and Plasma startup
+1. Switch the console off and put its microSD card into your computer.
+2. Download **`NX2PC-0.5.5.zip`** from the [releases](https://github.com/EreCore/NX2PC/releases) (1.4 GB).
+3. Extract the ZIP straight into the top folder of the card. If your computer asks whether to merge the `switch` folder, say yes. The card then looks like this:
 
-| NX2Linux 0.5.1 development menu | KDE Plasma startup screen |
-| --- | --- |
-| ![NX2Linux development menu in German](screenshots/hardware/03-nx2linux-menu.jpg) | ![KDE Plasma splash screen on physical hardware](screenshots/hardware/04-plasma-startup.jpg) |
+   ```text
+   switch/
+   └── NX2PC/
+       ├── NX2PC.nro
+       └── disk/
+           ├── root.000
+           ├── ...
+           └── root.007
+   ```
 
-The development menu provides access to the terminal, KDE Plasma, individual graphical applications, networking and keyboard settings. It also shows development-only Bridge controls that are not part of the public release interface.
+4. Eject the card safely, put it back into the console and switch the console on.
+5. Open the homebrew menu through Mario Kart World and start **NX2PC**. The first start takes about seven seconds longer, because NX2PC brings its Linux disk up to date.
+6. Press **Plus** and choose **Choose a Wi-Fi network**.
+7. Press **Plus** again and choose **Start KDE Plasma**. The first start of the desktop also takes a little longer.
 
-### 3. KDE Plasma and graphical applications
+**To quit,** choose **Plus → Close application** and then **Plus → Exit NX2PC**. Wait for the homebrew menu before you switch the console off.
 
-The [running Plasma desktop shown above](screenshots/hardware/05-plasma-desktop.jpg) demonstrates the desktop milestone. The following photographs show Dolphin and System Settings in the graphical environment.
+**If you already have an installation:** NX2PC uses its own folder. An old `switch/NX2Linux` folder is left alone, and its programs and files do not move over. If the card already has a `switch/NX2PC/disk` folder, back up all its `root.*` files together and delete them before you extract the ZIP, there may be more than eight.
 
-| Dolphin file manager | KDE System Settings |
-| --- | --- |
-| ![Dolphin on physical Nintendo Switch 2 hardware](screenshots/hardware/06-dolphin.jpg) | ![KDE System Settings on physical Nintendo Switch 2 hardware](screenshots/hardware/07-system-settings.jpg) |
+**Buttons:** the left stick moves the pointer, **A** and **B** are the mouse buttons, **Y** opens the keyboard, **X** is Enter.
 
-These photographs document the developer's hardware tests. They do not establish compatibility of every application or demonstrate the exact public RC1 build. The guest clock visible in the photographs was not synchronized, so its on-screen date is not the test date. Desktop operation remains slow and experimental.
+### Installing programs
 
-## PC sandbox screenshots
+Open **Konsole** on the desktop. Update the system once, then install what you like:
 
-The following images were captured during PC sandbox testing of earlier development builds. They illustrate the Linux environment and graphical interface, separately from the hardware photographs above.
+```bash
+pacman -Syu
+pacman -S supertux
+```
 
-![KDE Plasma desktop running in the NX2Linux PC sandbox](screenshots/2026-12-10_0.5.0-dev_sandbox-mkw_plasma-desktop-breeze-dark.png)
+New programs appear in the start menu. The Linux disk starts with 8 GB and grows by itself when it gets full.
 
-*Development build: KDE Plasma with Breeze Dark in the PC sandbox.*
+## New since 0.5.1
 
-| KDE Konsole | Plasma application launcher |
-| --- | --- |
-| ![Konsole](screenshots/2026-12-10_0.5.0-dev_sandbox-mkw_plasma-konsole-taskbar.png) | ![Application launcher](screenshots/2026-12-10_0.5.0-dev_sandbox-mkw_plasma-application-launcher.png) |
-| **Dolphin file manager** | **Kate text editor** |
-| ![Dolphin](screenshots/2026-12-10_0.5.0-dev_sandbox-mkw_dolphin-breeze-dark-linuxfb.png) | ![Kate](screenshots/2026-12-10_0.5.0-dev_sandbox-mkw_kate-breeze-dark-linuxfb.png) |
-| **System Settings** | **Early KWin window and keyboard test (0.4.2-dev)** |
-| ![System Settings](screenshots/2026-12-10_0.5.0-dev_sandbox-mkw_system-settings-breeze-dark-linuxfb.png) | ![KWin Konsole test](screenshots/2026-12-10_0.4.2-dev_sandbox-mkw_kwin-konsole-keyboard-input.png) |
+| | 0.5.1 | 0.5.5 |
+|---|---|---|
+| Installation | an installer on an Arch Linux PC | extract one ZIP file |
+| Graphics | drawn by the processor | graphics chip, through OunceVK and Zink |
+| Desktop | usable, but slow | 60 frames per second |
+| 3D games | no | yes, SuperTuxKart at 60 frames per second |
+| Sound | no | yes |
+| Web browser | none included | LibreWolf with uBlock Origin |
+| Linux disk | always 8 GB | starts with 8 GB, grows up to 256 GB |
 
-*These screenshots predate RC1. Firefox icons visible in earlier builds do not indicate browser support in the current release; Firefox is not preinstalled in RC1.*
+**Graphics chip.** The desktop, video in `mpv` and 3D games are drawn by the graphics chip. A 1080p video in `mpv` takes 15 % of the processor.
 
-## Download and installation
+**Speed.** Moving windows, scrolling and switching tabs stay at 60 frames per second on the console. LibreWolf opens in about 4 seconds, or 7 seconds when nothing is in memory yet. Downloads no longer slow the desktop down.
 
-You need a compatible Nintendo Switch 2 homebrew environment, 32 GiB free on the PC and 9 GiB on the card. Back up your existing installation first. Keep its eight disk files together.
+**Memory.** 32 heavy web pages stayed open in 32 tabs without a crash. Programs now see how much memory is really free, so the browser can unload tabs in time, and memory that is no longer used is given back.
 
-1. Download [NX2Linux-0.5.1-Beta-Online.tar.gz](https://github.com/EreCore/NX2Linux/releases/download/v0.5.1-beta.1/NX2Linux-0.5.1-Beta-Online.tar.gz) from the [Beta release](https://github.com/EreCore/NX2Linux/releases/tag/v0.5.1-beta.1) and check its SHA-256.
-2. Extract on the PC, open a terminal in the extracted folder and run `./install` as a regular user.
-3. When verification finishes, copy the generated `switch` folder to the card root. If `switch` exists, copy only its new `NX2Linux` subfolder. Never merge guest disks. Safely eject the card.
-4. Open NX2Linux. Press **Y** for the keyboard. In Mario Kart World, choose **+ → Start KDE Plasma**. Networking is optional.
+**A disk that grows.** It starts with 8 GB and grows in steps of 1 GB while Linux is running. Part of the microSD card always stays free (2 to 8 GB, depending on its size), so small cards do not fill up. **Plus → Linux storage** sets a limit. The disk does not shrink again.
 
-Read the [Beta guide](docs/BETA-INSTALL.md) for PC requirements and languages. The [Local RC1 release](https://github.com/EreCore/NX2Linux/releases/tag/v0.5.1-local-rc1) and [original build guide](installer/README.md) remain available for the source-based workflow.
+**Fixed on the way.** Some of these faults only existed in development builds:
 
-## Compatibility and development status
+- NX2PC returns cleanly to the homebrew menu, even if a program left something running.
+- Closed programs end at once. Zombie processes, and a file manager that kept running for 60 seconds, are gone.
+- Network stalls of up to 30 seconds are gone.
+- Sound no longer leaves memory behind, and a program with 44.1 kHz sound no longer slows all others down.
+- Pictures in GIMP are no longer black.
+- `pacman` creates its key ring when it is first used. It no longer happens while NX2PC starts, where 0.5.1 could hang.
 
-NX2Linux has been tested repeatedly on a physical Nintendo Switch 2 as well as in the PC sandbox. It is not a sandbox-only proof of concept.
+## What works
 
-### Physical Nintendo Switch 2 tests
+Tested on 24 December 2026 on a console, with Mario Kart World as the host title:
 
-| Host game | Linux terminal | Full KDE Plasma desktop |
-| --- | --- | --- |
-| Mario Kart World | Tested on hardware; works well | Tested on hardware; desktop starts and is usable for basic tasks, but performance remains limited |
-| Civilization VII | Tested on hardware; works well | Not functional; disabled in RC1 due to host resource limitations |
+| Program | Start | Frames per second | Notes |
+|---|---:|---:|---|
+| KDE Plasma | 6 s to the first picture | 60 | Dolphin, Konsole, Kate, KCalc, System Settings |
+| LibreWolf | 4 s | 60 while scrolling | video with sound |
+| SuperTuxKart | 3 s | 60 in a race | 3D at 1024×576 |
+| SuperTux | 8 s | 60 | |
+| OpenTTD | 3 s | 60 | |
+| Pingus | 6 s | 41 | the game's own limit |
+| DOSBox | 1 s | – | draws only changes |
+| mpv, 720p and 1080p | 4 s | 30 of 30 | sound in sync |
+| GIMP | 20 s | 37 while painting | |
+| Audacity | 13 s | – | plays, cannot record |
 
-Earlier hardware tests confirmed interactive Bash, controller input, the on-screen keyboard, persistent storage, DNS, HTTPS and Pacman package installation. Individual KDE applications were also demonstrated in earlier builds. The successful Plasma hardware demonstration with Mario Kart World took place on December 10, 2026.
+Without a window: Git, Python with NumPy, Clang, CMake, nginx, Valkey, and Node.js with `--jitless`.
 
-Mario Kart World is the recommended host for graphical desktop use. Civilization VII is recommended for terminal use. Successful desktop startup does not mean that all graphical applications are compatible or that the desktop is ready for everyday use.
+| Does not work yet | Why |
+|---|---|
+| LibreOffice, Java, Box64, Node.js without `--jitless` | They create program code while they run. The console does not allow that in the way they do it. |
+| VLC and other programs that need X11 | There is no X11. Use `mpv` for videos. |
+| GCC, Go | They are built for a fixed memory address. Clang works. |
+| Luanti, Chromium B.S.U. | They need older desktop OpenGL. |
+| vkQuake and other programs with Vulkan windows | There are no Vulkan windows yet. |
 
-### Beta test status
+More details are in the [release notes](https://github.com/EreCore/NX2PC/releases).
 
-The online installer was successfully tested on a PC. The private 0.5.1 Beta candidate has also been successfully tested on the developer's physical Nintendo Switch 2, where KDE Plasma starts and runs under Mario Kart World. The public online installer uses the same prebuilt NRO with ten updated guest packages. Separate hardware validation of that exact package selection remains pending. The photographs above document earlier development builds.
+## Known limits
 
-### Local RC1 history
+- **Security:** everything runs as root, and the browser runs without its process sandbox. Do not sign in to sensitive accounts or open websites you do not trust.
+- **Network:** programs on the console can reach other devices, but other devices cannot connect to a server on the console.
+- **Controller:** it works as a mouse and keyboard. Games do not see a gamepad.
+- **Microphone:** there is none, so programs cannot record.
+- **Not tested with this version:** USB mouse and keyboard, touch, full-screen games, sleep mode, wired network.
+- **One unexplained stop:** one of nine test sessions ended without a message while a program was starting. It has not happened again, and no files were lost. Save your work, as on any computer.
 
-The public 0.5.1 Local RC1 installer and its generated guest environment have passed additional PC sandbox and installation tests. The exact newly packaged RC1 build has not yet been separately validated on physical hardware. This does not invalidate the successful physical-console tests of earlier NX2Linux builds.
+## Next: 0.5.6
 
-See the [hardware test history](docs/HARDWARE-TESTS.md) and [release notes](https://github.com/EreCore/NX2Linux/releases/tag/v0.5.1-local-rc1) for further details.
+In progress, without a date:
 
-## Known limitations
+- connections from other devices, for example to a game server or SSH on the console
+- the controller as a real gamepad in games
+- perhaps X11 programs and older desktop OpenGL
 
-- Graphics currently use software rendering; hardware GPU acceleration is not available. Desktop startup and application responsiveness on physical hardware remain slow.
-- Full KDE Plasma is unavailable under Civilization VII because of host resource limitations.
-- Multiple large graphical applications can exhaust available memory or other host resources.
-- Full XWayland compatibility and external USB input remain unverified on this release.
-- The online installer requires an x86-64 Arch Linux PC. Native Windows and macOS installers are unavailable.
-- Long-term hardware stability and the exact firmware compatibility range remain unverified.
+## Reporting a problem
 
-Back up existing installations and important microSD card data before testing.
+Open an [issue](https://github.com/EreCore/NX2PC/issues) with your firmware version, the title you started from and what you did last. NX2PC writes its logs to `NX2Diagnostics/NX2PC/` on the microSD card. **Look through a log before you upload it: it can contain the name of your Wi-Fi network.** NX2PC never sends anything by itself.
 
-## Development
+## Development and AI assistance
 
-The repository contains the NX2Linux source code, kernel patches, runtime, graphical integration, diagnostics, tests and local installer.
+NX2PC was initiated and is maintained by **EreCore**.
 
-See [BUILDING.md](BUILDING.md) for build information and [CHANGELOG.md](CHANGELOG.md) for development history.
+The project is developed through human-directed engineering and AI-assisted software development. AI tools used during development include Anthropic Claude Code, OpenAI Codex, OpenAI ChatGPT, and Google Antigravity / Gemini. They have assisted with implementation, debugging, performance optimization, testing, technical research, and documentation. EreCore oversees project direction, architectural decisions, hardware validation, and release management.
 
-## Development & AI Assistance
-
-NX2Linux was initiated and is maintained by **EreCore**.
-
-The project is developed through human-directed engineering and AI-assisted software development. AI tools used during development include Anthropic Claude Code, OpenAI Codex, OpenAI ChatGPT, and Google Antigravity / Gemini.
-
-These tools have assisted with implementation, debugging, performance optimization, testing, technical research, and documentation. EreCore oversees project direction, architectural decisions, hardware validation, and release management.
+The source code of the release is at the tag [`v0.5.5`](https://github.com/EreCore/NX2PC/tree/v0.5.5). See [BUILDING.md](BUILDING.md). The code of 0.5.1 stays in the history of this repository.
 
 ## License and credits
 
-Developed by **EreCore**.
+The console program is licensed under the **GNU GPL, version 2** ([LICENSE](LICENSE)). The programs on the Linux disk keep their own licenses. The release includes the sources of all parts; `SOURCE_ACCESS.md` lists them. Credits and terms of third-party parts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-NX2Linux is built on the work of the Linux and LKL developers, Arch Linux ARM, KDE, Qt, Mesa, Wayland, devkitPro, libounce, libnx and other open-source contributors.
+NX2PC is built on the work of the developers of Linux and LKL, Arch Linux ARM, KDE, Qt, Mesa, OunceVK, Wayland, PipeWire, LibreWolf, uBlock Origin, devkitPro, libounce, libnx and many others.
 
-See [Beta sources and licenses](docs/BETA-SOURCES.md), [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [Local RC1 distribution scope](installer/DISTRIBUTION.md) for applicable licensing and distribution information.
-
-NX2Linux is an independent project. It is not affiliated with or endorsed by Nintendo, Arch Linux ARM, KDE or the developers of the referenced games. This software is experimental and provided without warranty under the applicable license terms.
+NX2PC is an independent project. It is not affiliated with or endorsed by Nintendo, the Linux Foundation, Linus Torvalds, Arch Linux, Arch Linux ARM, KDE, LibreWolf, Mozilla or the makers of the games named here. Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries. Firefox® is a trademark of the Mozilla Foundation. All other names belong to their owners. The software is experimental and comes without any warranty.

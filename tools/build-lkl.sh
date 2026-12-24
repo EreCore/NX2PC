@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds LKL (upstream lkl/linux, toolchain/src/lkl) as one relocatable object
-# for aarch64, with NX2Linux's config fragment. Output: build-lkl/lkl.o
+# for aarch64, with NX2PC's config fragment. Output: build-lkl/lkl.o
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=$ROOT/toolchain/src/lkl
@@ -8,10 +8,10 @@ OUT=$ROOT/build-lkl
 JOBS=${JOBS:-4}
 export PATH=$ROOT/toolchain/host/usr/bin:$PATH
 mkdir -p "$OUT"
-# NX2Linux's patches to upstream LKL (kernel/patches), applied once
+# NX2PC's patches to upstream LKL (kernel/patches), applied once
 for p in "$ROOT"/kernel/patches/*.patch; do
   if git -C "$SRC" apply --reverse --check "$p" 2>/dev/null; then continue; fi
-  git -C "$SRC" apply "$p" && echo "Applied patch: $(basename "$p")"
+  git -C "$SRC" apply "$p" && echo "Patch applied: $(basename "$p")"
 done
 K="ARCH=lkl CROSS_COMPILE=aarch64-linux-gnu- O=$OUT"
 make -C "$SRC" $K defconfig
@@ -26,7 +26,7 @@ ls -la "$OUT/install/lib/lkl.o"
 while IFS= read -r l; do
   case "$l" in CONFIG_*=*) k=${l%%=*}; v=${l#*=};
     got=$(grep -E "^$k=|^# $k is not set" "$OUT/.config" || true)
-    if [ "$v" = n ]; then [[ "$got" == "# $k is not set" || -z "$got" ]] || echo "NOT APPLIED: $l ($got)";
-    else [ "$got" = "$k=$v" ] || echo "NOT APPLIED: $l (${got:-missing})"; fi;;
+    if [ "$v" = n ]; then [[ "$got" == "# $k is not set" || -z "$got" ]] || echo "IGNORED: $l ($got)";
+    else [ "$got" = "$k=$v" ] || echo "IGNORED: $l (${got:-missing})"; fi;;
   esac
 done < "$ROOT/kernel/nx2linux.config"

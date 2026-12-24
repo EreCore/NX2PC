@@ -59,12 +59,16 @@ static const uint8_t hid2linux[256] = {
 
 int nx2_hid_to_linux(int usage) { return usage >= 0 && usage < 256 ? hid2linux[usage] : 0; }
 
-static void emit(int fd, int type, int code, int value)
+static int emit(int fd, int type, int code, int value)
 {
 	if (fd < 0)
-		return;
+		return -1;
 	struct k_input_event e = { 0, 0, (uint16_t)type, (uint16_t)code, value };
-	lkl_sys_write(fd, (const char *)&e, sizeof(e));
+	long r;
+	do {
+		r = lkl_sys_write(fd, (const char *)&e, sizeof(e));
+	} while (r == -LKL_EINTR);
+	return r == sizeof(e) ? 0 : -1;
 }
 
 /* /dev/input/eventN of the device called name: /sys/class/input/event*\/device/name */
@@ -144,9 +148,9 @@ static int make(const char *name, int pointer, char *node, size_t nsize)
 int nx2_input_open(void)
 {
 	if (kbd < 0)
-		kbd = make("NX2Linux keyboard", 0, kbd_node, sizeof(kbd_node));
+		kbd = make("NX2Linux Keyboard", 0, kbd_node, sizeof(kbd_node));
 	if (ptr < 0)
-		ptr = make("NX2Linux pointer", 1, ptr_node, sizeof(ptr_node));
+		ptr = make("NX2Linux Pointer", 1, ptr_node, sizeof(ptr_node));
 	return kbd >= 0 && ptr >= 0 ? 0 : -1;
 }
 
@@ -157,6 +161,13 @@ void nx2_input_key(int linux_code, int down)
 {
 	if (linux_code <= 0)
 		return;
+	if (linux_code == 87 && down) {   /* F11, before the client can resize */
+		struct nx2h_stats st;
+		nx2h_stats(&st);
+		NX2_OP(GFX, 16218, "F11 free_mib=%llu maps=%llu enomem=%llu",
+		       (unsigned long long)(st.mem_free >> 20), (unsigned long long)st.data_maps,
+		       (unsigned long long)st.failures_enomem);
+	}
 	emit(kbd, EV_KEY, linux_code, down ? 1 : 0);
 	emit(kbd, EV_SYN, SYN_REPORT, 0);
 }
@@ -168,10 +179,11 @@ void nx2_input_pointer(int x, int y)
 	emit(ptr, EV_SYN, SYN_REPORT, 0);
 }
 
-void nx2_input_button(int which, int down)
+int nx2_input_button(int which, int down)
 {
-	emit(ptr, EV_KEY, which == 1 ? BTN_RIGHT : which == 2 ? BTN_MIDDLE : BTN_LEFT, down ? 1 : 0);
-	emit(ptr, EV_SYN, SYN_REPORT, 0);
+	if (emit(ptr, EV_KEY, which == 1 ? BTN_RIGHT : which == 2 ? BTN_MIDDLE : BTN_LEFT, !!down))
+		return -1;
+	return emit(ptr, EV_SYN, SYN_REPORT, 0);
 }
 
 void nx2_input_wheel(int steps)

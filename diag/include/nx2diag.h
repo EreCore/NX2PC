@@ -1,19 +1,18 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * NX2Diagnostics for NX2Linux - permanent, persistent diagnostics.
+ * NX2Diagnostics for NX2PC - permanent, persistent diagnostics.
  *
- * Directory: sdmc:/NX2Diagnostics/NX2Linux/ on the console, any directory in
+ * Directory: sdmc:/NX2Diagnostics/NX2PC/ on the console, any directory in
  * the sandbox. Line format (identical to the other NX2 applications):
  *
  *   18:03:12.345 +12.345 I elf 3002 loaded /usr/bin/bash base=0x... maps=1
  *
  * wall clock, seconds since start (monotonic), level (D I W E F),
- * component, event code, and message.
+ * component, code (see docs/DIAGNOSE.md), text.
  *
  * Files:
  *   session-<id>.log         one per start; continued in session-<id>.N.log
  *   active.session           present while a session runs (unclean-end marker)
- *   lastop                   fixed 512-byte record of the last critical operation,
- *                            rewritten and synced before the operation runs
+ *   lastop                   fixed 512-byte record, synced for critical operations
  *   crash-<id>.txt           written at the next start for a session that ended
  *                            without nx2diag_close(): marker, last operation,
  *                            last lines of its log
@@ -35,7 +34,7 @@ extern "C" {
 
 enum nx2diag_level { NX2D_DEBUG = 0, NX2D_INFO, NX2D_WARN, NX2D_ERROR, NX2D_FATAL };
 
-/* Diagnostic components. */
+/* Components. Code ranges per component: see docs/DIAGNOSE.md. */
 enum nx2diag_comp {
 	NX2C_BOOT = 0, NX2C_DIAG, NX2C_RES, NX2C_MEM, NX2C_CODE, NX2C_THREAD,
 	NX2C_ELF, NX2C_SYS, NX2C_PROC, NX2C_SIG, NX2C_KERNEL, NX2C_FS, NX2C_BLK,
@@ -46,7 +45,7 @@ enum nx2diag_comp {
 
 struct nx2diag_options {
 	const char *directory;      /* created if missing */
-	const char *app;            /* "NX2Linux" */
+	const char *app;            /* "NX2PC" */
 	const char *version;        /* "0.1.0" */
 	const char *build_id;       /* "0.1.0+<git>-dev" */
 	const char *host_title;     /* host game title id as hex, or "sim:<profile>" */
@@ -55,14 +54,14 @@ struct nx2diag_options {
 	int min_level;              /* lines below are counted, not written (0: INFO, -1: DEBUG) */
 	int echo_stderr;            /* also print to stderr (sandbox, PC tests) */
 	int flush_interval_ms;      /* buffered lines reach the file at least this often (0: 1000) */
-	int ops_to_log;             /* every nx2diag_op also goes to the session log, synced (bring-up) */
+	int ops_to_log;             /* also append every nx2diag_op to the session log */
 };
 
 /* Result of nx2diag_open(): what the previous session left behind. */
 struct nx2diag_previous {
 	int unclean;                /* previous session ended without nx2diag_close() */
 	char session_id[40];
-	char last_op[256];          /* its last critical operation, if recorded */
+	char last_op[512];          /* its last critical operation, if recorded */
 	char report_path[512];      /* crash report written for it, or "" */
 };
 
@@ -75,16 +74,22 @@ void nx2diag_close(const char *reason);
 int nx2diag_is_open(void);
 const char *nx2diag_session_id(void);
 const char *nx2diag_session_path(void);
+/* The session log from byte offset off (all parts as one stream), at most
+ * max bytes, from memory: on Horizon a file open for writing cannot be
+ * opened a second time, so the bridge reads this copy. Returns a malloc'd
+ * buffer (free it; NULL when nothing is new, *len = 0) and the log's size
+ * so far in *total. Reads below the oldest kept byte (32 MiB window) start
+ * at that byte. */
+char *nx2diag_log_copy(uint64_t off, size_t max, size_t *len, uint64_t *total);
 
 void nx2diag_log(int level, int comp, int code, const char *fmt, ...)
 	__attribute__((format(printf, 4, 5)));
 /* Writes buffered lines; sync=1 also forces them onto the medium. */
 void nx2diag_flush(int sync);
 
-/* The last critical operation: recorded and synced *before* an operation
- * that could take the whole process down (mapping code, creating a thread,
- * entering a guest program, a GPU submit ...). Cheap enough for some
- * hundred calls per second; not for every syscall. */
+/* Every operation enters the RAM ring. Lifecycle operations sync immediately.
+ * Runtime operations update lastop at most once per second until a forced
+ * sync or crash. Set NX2_DIAG_SYNC_ALL_OPS=1 before open to sync every op. */
 void nx2diag_op(int comp, int code, const char *fmt, ...)
 	__attribute__((format(printf, 3, 4)));
 
@@ -92,6 +97,8 @@ void nx2diag_op(int comp, int code, const char *fmt, ...)
  * last lines to the session file and syncs. Does not return to normal
  * logging state assumptions (may be called with locks held: uses trylock). */
 void nx2diag_crash(const char *reason, const char *detail);
+/* One final line, also usable if a failed worker abandoned the log lock. */
+void nx2diag_emergency(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /* Replaces sensitive parts and control characters, truncates. Returns out. */
 char *nx2diag_sanitize(const char *in, char *out, size_t out_size);

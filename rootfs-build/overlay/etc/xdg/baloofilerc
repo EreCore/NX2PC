@@ -1,4 +1,4 @@
-# NX2Linux: no file indexing in the background (it would read the whole SD
+# NX2PC: no file indexing in the background (it would read the whole SD
 # card disk at every start); System Settings > Search can turn it on.
 [Basic Settings]
 Indexing-Enabled=false

@@ -37,8 +37,12 @@ int nx2k_net_start(void)
 		NX2_LOGW(NET, 14001, "no host network: %s", nx2h_strerror(rc));
 		return rc;
 	}
-	if (!dns)
+	if (!dns) {
 		dns = inet_addr("1.1.1.1");
+		dns2 = inet_addr("8.8.8.8");
+	} else if (!dns2) {
+		dns2 = inet_addr("1.1.1.1");
+	}
 	uint8_t mac[6];
 	NX2_OP(NET, 14002, "nat_create");
 	nd = nat_create(dns, dns2, mac);
@@ -56,7 +60,6 @@ int nx2k_net_start(void)
 		return NX2H_EINVAL;
 	}
 	int ifindex = lkl_netdev_get_ifindex(id);
-	lkl_if_up(1);   /* lo */
 	int r = ifindex < 0 ? ifindex : lkl_if_up(ifindex);
 	if (!r)
 		r = lkl_if_set_ipv4(ifindex, htonl(NAT_GUEST), NAT_PREFIX);
@@ -74,7 +77,7 @@ int nx2k_net_start(void)
 	struct in_addr d1 = { dns }, d2 = { dns2 };
 	snprintf(a, sizeof(a), "%s", inet_ntoa(d1));
 	snprintf(b, sizeof(b), "%s", dns2 ? inet_ntoa(d2) : "-");
-	NX2_LOGI(NET, 14006, "network up: eth%d 10.0.2.15/24 via 10.0.2.2, resolver 10.0.2.3 -> %s, %s", ifindex - 1, a, b);
+	NX2_LOGI(NET, 14006, "network up: ifindex=%d 10.0.2.15/24 via 10.0.2.2, resolver 10.0.2.3 -> %s, %s", ifindex, a, b);
 	return 0;
 }
 
@@ -83,6 +86,16 @@ void nx2k_net_stop(void)
 	if (net_id < 0)
 		return;
 	NX2_OP(SHUTDOWN, 30110, "network device off");
+	/* lkl_netdev_remove() unbinds the device from its driver through a sysfs
+	 * that it mounts on /sysfs. The guest's root is read-only by now and has
+	 * no such folder: the device stayed bound, its memory was freed all the
+	 * same and the kernel wrote to it once more at the halt. A tmpfs as the
+	 * root has room for the folder; nobody opens another path after this. */
+	long r = lkl_sys_mount("tmpfs", "/tmp", "tmpfs", 0, NULL);
+	if (!r)
+		r = lkl_sys_chroot("/tmp");
+	if (r)
+		NX2_LOGW(SHUTDOWN, 30111, "network device: no root of its own (%ld)", r);
 	lkl_netdev_remove(net_id);
 	lkl_netdev_free(nd);
 	nd = NULL;
@@ -90,6 +103,27 @@ void nx2k_net_stop(void)
 }
 
 int nx2k_net_up(void) { return net_id >= 0; }
+
+void nx2k_net_refresh_dns(void)
+{
+	if (net_id < 0 || !nd)
+		return;
+	uint32_t dns = 0, dns2 = 0;
+	if (nx2h_net_init(&dns, &dns2) != 0)
+		return;
+	if (!dns) {
+		dns = inet_addr("1.1.1.1");
+		dns2 = inet_addr("8.8.8.8");
+	} else if (!dns2) {
+		dns2 = inet_addr("1.1.1.1");
+	}
+	nat_set_dns(nd, dns, dns2);
+	char a[20], b[20];
+	struct in_addr d1 = { dns }, d2 = { dns2 };
+	snprintf(a, sizeof(a), "%s", inet_ntoa(d1));
+	snprintf(b, sizeof(b), "%s", dns2 ? inet_ntoa(d2) : "-");
+	NX2_LOGI(NET, 14009, "NAT DNS refreshed -> %s, %s", a, b);
+}
 
 /* pacman 7 confines its download process with Landlock and a seccomp
  * filter; LKL has neither (landlock_create_ruleset: ENOSYS) and pacman then
@@ -136,6 +170,15 @@ static void pacman_sandbox_options(void)
  * host task's chroot into the guest root) */
 void nx2k_net_guest_config(void)
 {
+	/* Socket memory, in pages: Linux gives itself a sixteenth of its memory,
+	 * 30 MiB here, and a browser with sixty connections runs against that
+	 * and gets its data a second time. */
+	static const char tcp_mem[] = "16384 24576 32768\n";
+	int mem = (int)lkl_sys_open("/proc/sys/net/ipv4/tcp_mem", LKL_O_WRONLY, 0);
+	if (mem >= 0) {
+		lkl_sys_write(mem, tcp_mem, sizeof(tcp_mem) - 1);
+		lkl_sys_close(mem);
+	}
 	static const char want[] = "# NX2Linux: the resolver of the NAT (forwarded to the host's)\nnameserver 10.0.2.3\n";
 	char have[256] = "";
 	int fd = (int)lkl_sys_open("/etc/resolv.conf", LKL_O_RDONLY, 0);
@@ -170,6 +213,9 @@ int nx2k_time_sync(const char *server, int64_t *offset_ns)
 	memset(&sin, 0, sizeof(sin));
 	if (inet_aton(server, &sin.sin_addr)) {
 		/* an address: no resolver needed (on the console a system service) */
+#ifdef NX2_SWITCH2
+		sin.sin_len = sizeof(sin);
+#endif
 		sin.sin_family = AF_INET;
 		sin.sin_port = htons(123);
 		memset(&numeric, 0, sizeof(numeric));
@@ -185,18 +231,29 @@ int nx2k_time_sync(const char *server, int64_t *offset_ns)
 	int ok = -1;
 	for (struct addrinfo *ai = res; ai && ok; ai = ai->ai_next) {
 		int fd = socket(AF_INET, SOCK_DGRAM, 0);
-		if (fd < 0)
+		if (fd < 0) {
+			NX2_LOGW(TIME, 15007, "SNTP socket errno=%d", errno);
 			break;
+		}
 		unsigned char p[48] = { 0x23 };   /* LI 0, version 4, mode 3 (client) */
 		int64_t t1 = nx2h_wall_ns();
-		if (sendto(fd, p, sizeof(p), 0, ai->ai_addr, ai->ai_addrlen) == sizeof(p)) {
+		unsigned char cookie[8];
+		nx2h_random(cookie, sizeof(cookie));
+		memcpy(p + 40, cookie, sizeof(cookie));
+		if (!connect(fd, ai->ai_addr, ai->ai_addrlen) && send(fd, p, sizeof(p), 0) == sizeof(p)) {
 			struct pollfd pf = { fd, POLLIN, 0 };
-			if (poll(&pf, 1, 2000) == 1 && recv(fd, p, sizeof(p), 0) == sizeof(p) && (p[1] && p[1] < 16)) {
+			if (poll(&pf, 1, 1200) == 1 && (pf.revents & POLLIN) &&
+			    recv(fd, p, sizeof(p), 0) == sizeof(p) && (p[0] & 7) == 4 && (p[0] >> 6) != 3 &&
+			    p[1] && p[1] < 16 && !memcmp(cookie, p + 24, sizeof(cookie))) {
 				int64_t t4 = nx2h_wall_ns();
 				/* transmit timestamp: seconds since 1900 + fraction */
 				uint32_t s = (uint32_t)p[40] << 24 | p[41] << 16 | p[42] << 8 | p[43];
 				uint32_t f = (uint32_t)p[44] << 24 | p[45] << 16 | p[46] << 8 | p[47];
 				int64_t server_ns = ((int64_t)s - 2208988800LL) * 1000000000LL + (int64_t)(((uint64_t)f * 1000000000ULL) >> 32);
+				if (server_ns < 1767225600000000000LL) {
+					close(fd);
+					continue;
+				}
 				int64_t off = server_ns + (t4 - t1) / 2 - t4;
 				nx2k_set_wall_offset(off);
 				if (offset_ns)
@@ -207,6 +264,8 @@ int nx2k_time_sync(const char *server, int64_t *offset_ns)
 					 server, ip, p[1], off / 1e9, (t4 - t1) / 1e6);
 				ok = 0;
 			}
+		} else {
+			NX2_LOGW(TIME, 15008, "SNTP connect/send errno=%d", errno);
 		}
 		close(fd);
 	}

@@ -43,7 +43,8 @@ struct nx2_share {
 	struct nx2_proc *list;         /* every member */
 	int members;
 	int owner_gone;                /* the owner exited or exec'd: free the memory with the last member */
-	uint64_t swaps;
+	uint64_t swaps, retry_ns;
+	unsigned retry_ms;
 };
 
 enum { SH_NONE, SH_RUNNING, SH_PARKED, SH_WAITING };
@@ -124,13 +125,20 @@ static void handover(struct nx2_share *d)
 	struct nx2_proc *old = d->tenant;
 	uint64_t t0 = nx2h_monotonic_ns();
 	if (old) {
-		old->stash = nx2_mm_snapshot(d->owner, 0);
+		if (t0 < d->retry_ns)
+			return;
+		old->stash = nx2_mm_snapshot(d->owner);
 		if (!old->stash) {
-			NX2_LOGW(PROC, 8061, "share: no memory to swap out pid %d; pid %d keeps waiting", old->pid, w->pid);
+			d->retry_ms = !d->retry_ms ? 20 : d->retry_ms < 160 ? d->retry_ms * 2 : 200;
+			d->retry_ns = nx2h_monotonic_ns() + d->retry_ms * 1000000ULL;
+			if (d->retry_ms == 20)
+				NX2_LOGW(PROC, 8061, "share: no memory to swap out pid %d; pid %d keeps waiting", old->pid, w->pid);
 			return;   /* the old tenant keeps the memory; tried again at the next park */
 		}
 		old->share_state = SH_PARKED;
 	}
+	d->retry_ms = 0;
+	d->retry_ns = 0;
 	d->waiters = w->share_next;
 	w->share_next = NULL;
 	w->share_state = SH_RUNNING;
@@ -140,14 +148,16 @@ static void handover(struct nx2_share *d)
 		 (nx2h_monotonic_ns() - t0) / 1e6, (unsigned long long)d->swaps);
 }
 
-/* lock held: a multi-threaded tenant with every thread quiet is parked */
+/* A wait4 entered by a multithreaded parent remains Q_SAFE even if all
+ * its siblings exit. Recheck the states under the process lock instead of
+ * assuming that a now-single-threaded tenant used explicit share_park. */
 static void try_park_tenant(struct nx2_share *d)
 {
 	struct nx2_proc *t = d->tenant;
-	if (!t || d->tenant_parked || t->nthreads <= 1 || !d->waiters)
+	if (!t || d->tenant_parked || !d->waiters ||
+	    (d->retry_ns && nx2h_monotonic_ns() < d->retry_ns))
 		return;
 	if (!nx2_try_quiesce(t)) {
-		t->quiescer = NULL;   /* every thread of it waits at the gate now */
 		d->tenant_parked = 1;
 		t->share_state = SH_PARKED;
 		handover(d);
@@ -213,15 +223,39 @@ void nx2_share_wait_turn(struct nx2_proc *p)
 	int warned = 0;
 	while (nx2_sem_down_timeout(turn(p), 20000000LL) != 0) {
 		struct nx2_share *d = p->share;
-		if (d) {   /* a multi-threaded tenant can only be parked from outside */
+		if (d) {
 			nx2_mutex_lock(&d->lock);
-			try_park_tenant(d);
+			if (d->tenant_parked)
+				handover(d);
+			else
+				try_park_tenant(d);
 			nx2_mutex_unlock(&d->lock);
 		}
-		if (nx2h_monotonic_ns() - t0 > 5000000000ULL && !warned++)
-			NX2_LOGW(PROC, 8063, "share: pid %d waits %.0f s for its turn (tenant pid %d, %s)", p->pid,
-				 (nx2h_monotonic_ns() - t0) / 1e9, d && d->tenant ? d->tenant->pid : 0,
-				 d && d->tenant_parked ? "parked" : "running");
+		if (nx2h_monotonic_ns() - t0 > 5000000000ULL && !warned++) {
+			/* The outgoing tenant may exec or leave during diagnostics. */
+			if (d)
+				nx2_mutex_lock(&d->lock);
+			struct nx2_proc *ten = d ? d->tenant : NULL;
+			int ten_pid = ten ? ten->pid : 0;
+			int parked = d && d->tenant_parked;
+			long bnr = -1;
+			uint32_t bst = 0;
+			int btid = 0;
+			if (ten && ten->lock && nx2_mutex_trylock((struct nx2_mutex *)ten->lock)) {
+				for (struct nx2_thread *o = ten->threads; o; o = o->next_in_proc) {
+					uint32_t s = __atomic_load_n(&o->qstate, __ATOMIC_ACQUIRE);
+					if (s == Q_USER || s == Q_UNSAFE) {
+						btid = o->tid; bst = s; bnr = o->cur_nr; break;
+					}
+				}
+				nx2_mutex_unlock((struct nx2_mutex *)ten->lock);
+			}
+			if (d)
+				nx2_mutex_unlock(&d->lock);
+			NX2_LOGW(PROC, 8063, "share: pid %d waits %.0f s for its turn (tenant pid %d, %s, busy tid=%d st=%u nr=%ld)", p->pid,
+				 (nx2h_monotonic_ns() - t0) / 1e9, ten_pid,
+				 parked ? "parked" : "running", btid, bst, bnr);
+		}
 	}
 }
 
@@ -345,6 +379,9 @@ int nx2_share_owner_exit(struct nx2_proc *p)
 	nx2_mutex_lock(&d->lock);
 	d->owner_gone = 1;
 	int last = leave_locked(d, p);
+	if (!last)
+		p->share = d;   /* a child that forks again finds this domain; a second one
+				 * would count the ended owner and never free the memory */
 	nx2_mutex_unlock(&d->lock);
 	if (last) {
 		d->owner_gone = 0;   /* the caller frees the memory itself */
@@ -387,6 +424,7 @@ int nx2_share_owner_exec(struct nx2_proc *p)
 	g->brk_end = p->brk_end;
 	g->mmap_hint = p->mmap_hint;
 	g->borrowed_by = p->borrowed_by;
+	nx2_mm_views_move(p, g);
 	snprintf(g->exe, sizeof(g->exe), "%s", p->exe);
 	p->vmas = NULL;
 	p->images = NULL;

@@ -1,4 +1,4 @@
-# NX2Linux: no KDE wallet (no password-protected root account, one more
+# NX2PC: no KDE wallet (no password-protected root account, one more
 # service process less); System Settings > KDE Wallet can turn it on.
 [Wallet]
 Enabled=false

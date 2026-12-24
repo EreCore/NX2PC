@@ -1,0 +1,69 @@
+--- a/arch/lkl/include/asm/thread_info.h
++++ b/arch/lkl/include/asm/thread_info.h
+@@ -68,6 +68,11 @@
+ #define TIF_SCHED_JB			7
+ #define TIF_HOST_THREAD			8
+ #define TIF_NOTIFY_SIGNAL		9
++/* NX2Linux: a host task on its way out (lkl_task_exit, del_host_task). Its
++ * host thread leaves through sched_jb only at the final switch away from the
++ * dead task; do_exit() may sleep before that, and then the host thread has to
++ * stay with the task like in any other blocking call. */
++#define TIF_NX2_EXIT_JB			10
+ 
+ #define _TIF_SYSCALL_TRACE		(1 << TIF_SYSCALL_TRACE)
+ #define _TIF_NOTIFY_RESUME		(1 << TIF_NOTIFY_RESUME)
+@@ -79,6 +84,7 @@
+ #define _TIF_SCHED_JB			(1 << TIF_SCHED_JB)
+ #define _TIF_HOST_THREAD		(1 << TIF_HOST_THREAD)
+ #define _TIF_NOTIFY_SIGNAL		(1 << TIF_NOTIFY_SIGNAL)
++#define _TIF_NX2_EXIT_JB		(1 << TIF_NX2_EXIT_JB)
+ 
+ #define __HAVE_THREAD_FUNCTIONS
+ 
+--- a/arch/lkl/kernel/threads.c
++++ b/arch/lkl/kernel/threads.c
+@@ -91,6 +91,8 @@
+ 	struct thread_info *_next = task_thread_info(next);
+ 	unsigned long _prev_flags = _prev->flags;
+ 	struct lkl_jmp_buf _prev_jb;
++	bool _prev_exit_jb = test_bit(TIF_NX2_EXIT_JB, &_prev_flags) &&
++			     READ_ONCE(prev->__state) == TASK_DEAD;
+ 
+ 	_current_thread_info = task_thread_info(next);
+ 	_next->prev_sched = prev;
+@@ -103,10 +105,14 @@
+ 		/* Atomic. Must be done before wakeup next */
+ 		clear_ti_thread_flag(_prev, TIF_SCHED_JB);
+ 		_prev_jb = _prev->sched_jb;
++	} else if (_prev_exit_jb) {
++		/* the final switch away from an exited host task */
++		clear_ti_thread_flag(_prev, TIF_NX2_EXIT_JB);
++		_prev_jb = _prev->sched_jb;
+ 	}
+ 
+ 	lkl_ops->sem_up(_next->sched_sem);
+-	if (test_bit(TIF_SCHED_JB, &_prev_flags)) {
++	if (test_bit(TIF_SCHED_JB, &_prev_flags) || _prev_exit_jb) {
+ 		lkl_ops->jmp_buf_longjmp(&_prev_jb, 1);
+ 	} else {
+ 		lkl_ops->sem_down(_prev->sched_sem);
+--- a/arch/lkl/kernel/syscalls.c
++++ b/arch/lkl/kernel/syscalls.c
+@@ -111,7 +111,7 @@
+ 
+ 	switch_to_host_task(task);
+ 	host_task_id--;
+-	set_ti_thread_flag(ti, TIF_SCHED_JB);
++	set_ti_thread_flag(ti, TIF_NX2_EXIT_JB);
+ 	lkl_ops->jmp_buf_set(&ti->sched_jb, exit_task);
+ }
+ 
+@@ -496,7 +496,7 @@
+ 	nx2_exit_code = code;
+ 	nx2_exit_group = group;
+ 	host_task_id--;
+-	set_ti_thread_flag(ti, TIF_SCHED_JB);
++	set_ti_thread_flag(ti, TIF_NX2_EXIT_JB);
+ 	lkl_ops->jmp_buf_set(&ti->sched_jb, nx2_exit_task);
+ 	return 0;
+ }

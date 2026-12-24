@@ -1,4 +1,4 @@
-# NX2Linux: KDE Breeze Dark as the system default (values of the original
+# NX2PC: KDE Breeze Dark as the system default (values of the original
 # look-and-feel package org.kde.breezedark.desktop and color scheme
 # BreezeDark.colors). Per-user settings (~/.config/kdeglobals) override this.
 
@@ -142,9 +142,12 @@ ColorScheme=BreezeDark
 contrast=4
 LookAndFeelPackage=org.kde.breezedark.desktop
 widgetStyle=Breeze
-# software rendering (no GPU yet): animations shortened to a quarter; set to 1 in
-# System Settings > Appearance > Animation speed once rendering is accelerated
-AnimationDurationFactor=0.25
+# software rendering (no GPU yet): animations are instant (System Settings >
+# General Behavior > Animation speed, far right). Every animated frame of a
+# menu, popup or panel is drawn by the CPU in plasmashell and again in KWin;
+# 0.5.x used a quarter of the normal duration, which still cost several frames
+# per popup. Set it to 1 there once rendering is accelerated.
+AnimationDurationFactor=0
 
 [WM]
 activeBackground=39,44,49
@@ -156,3 +159,12 @@ inactiveForeground=161,169,177
 
 [Icons]
 Theme=breeze-dark
+
+# NX2PC: no file previews (thumbnails) by default. KIO makes them in
+# "thumbnail" worker processes, up to five per program, each with its own
+# ~140 libraries (no sharing between processes on NX2PC): Dolphin alone
+# on its home folder held 9 processes / 1165 MiB in the sandbox, 5 / 407 MiB
+# without previews. Dolphin > Configure > Interface > Previews turns the
+# preview types back on (that writes the user's settings).
+[PreviewSettings]
+Plugins=

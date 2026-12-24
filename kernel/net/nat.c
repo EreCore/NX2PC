@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-only
- * From the gx network code of the author's Chromium NX / Firefox Ounce ports (gx/nat.c, GPL-2.0),
+ * From Firefox Ounce (gx/nat.c, GPL-2.0, Switch2-Custom-Homebrew-Pack),
  * taken over unchanged except for logging (NX2 diagnostics instead of
  * host_log), the loader-exit hook, which NX2Linux does not have, and the
  * resolver questions: several per flow, matched by DNS id (NX2Linux 0.3.1:
  * glibc asks A and AAAA at once from one port; with one question per flow
  * the second answer was dropped as a duplicate and names failed to resolve,
- * e.g. pacman's parallel downloads).
+ * e.g. pacman's parallel downloads); and a thread for what the kernel sends
+ * (0.5.5, below).
  *
  * nat.c - a network device for LKL made of host sockets.
  *
@@ -20,6 +21,14 @@
  * never reorders: no congestion control, a fixed window, and go-back-N from a
  * timer for the rare frame the kernel drops. Only what POSIX sockets offer is
  * used, so the same file serves the PC and the Switch.
+ *
+ * The kernel hands over a frame, and asks for the next one, with LKL's only
+ * CPU held. Until 0.5.5 it then waited for the lock of the connections, which
+ * the poll thread keeps while the console's network service brings the data,
+ * milliseconds each time: a download of 15 MB/s took the desktop down to 15
+ * pictures a second. Now neither side of the kernel waits: nat_tx only notes
+ * the frame, for a thread that does the rest, and nat_rx takes from a row
+ * that needs no lock (tools/test-nat-stall.sh).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -35,6 +44,7 @@
 #include <lkl_host.h>
 #include "nat.h"
 #include "nx2diag.h"
+#include "nx2host.h"
 
 /* Says what went wrong, the first few times of each kind: a page that does
  * not load leaves nothing else to tell why. */
@@ -53,7 +63,8 @@
  * each question from a port of its own. */
 #define MAX_TCP 256
 #define MAX_UDP 64
-#define QUEUE_FRAMES 512
+#define QUEUE_FRAMES 512      /* for the kernel; these two are powers of two */
+#define SENT_FRAMES 1024      /* from the kernel: more than sixteen connections may send at once */
 #define FRAME_MAX 1514
 #define MSS 1460
 #define TCP_BUFFER 262144
@@ -61,7 +72,8 @@
 #define TCP_SNDBUF_KB 512
 #define WINDOW 65535
 #define GUEST_WINDOW_MAX 262144
-#define RETRANSMIT_MS 1000
+#define RETRANSMIT_MS 400
+#define AGAIN_MS 250               /* the longest wait after three equal acks */
 #define CONNECT_MS 30000
 #define UDP_IDLE_MS 60000
 
@@ -93,6 +105,9 @@ struct tcp_conn {
 	int host_eof, fin_sent, fin_acked, guest_fin, dup_acks;
 	int host_shut;                     /* the guest's FIN passed on to the host */
 	uint64_t timer;                    /* last progress, for retransmission */
+	uint64_t again;                    /* when it was last sent again from snd_una, */
+	uint32_t again_wait;               /* and how long to wait until the next time, ms */
+	int backoff;                       /* doubles RETRANSMIT_MS while nothing gets through */
 	uint64_t active;                   /* last time anything went either way */
 	uint32_t life;                     /* which of the connections this slot has held */
 };
@@ -120,10 +135,18 @@ struct frame {
 
 struct nat {
 	struct lkl_netdev dev;
-	pthread_mutex_t lock;
-	struct frame *queue;               /* frames for the kernel */
-	int head, count;
+	pthread_mutex_t lock;              /* everything but the two rows of frames */
+	struct frame *queue;               /* frames for the kernel: put there under the lock, */
+	uint32_t put, taken;               /* taken without it (nat_rx, one at a time) */
+	struct frame *sent;                /* frames from the kernel (nat_tx, one at a time), */
+	uint32_t sent_put, sent_done;      /* done by the thread */
+	nx2h_thread_t thread;
+	int running, stop;
+	uint32_t rx_offered;               /* queued when the poll thread last returned RX */
+	uint64_t rx_offered_at;
 	int wake_fd;                       /* a UDP socket connected to itself */
+	int waiting;                       /* the poll thread is in poll() and nobody woke it yet */
+	int look;                          /* there is something new for it to wait for */
 	int closing;
 	uint32_t dns, dns2;                /* host byte order; dns2 may be 0 */
 	uint32_t lives;                    /* connections opened so far */
@@ -133,6 +156,25 @@ struct nat {
 	uint8_t syn_wscale;                /* echo WScale option in next SYN-ACK */
 	struct udp_flow udp[MAX_UDP];
 };
+
+#ifndef NX2_SWITCH2
+/* Simulator: NX2SIM_NET_SLOW_US is how long each call of the host's sockets
+ * takes. On the console the network service needs milliseconds when it is
+ * busy (tools/test-nat-stall.sh). */
+static void slow(void)
+{
+	static int us = -1;
+
+	if (us < 0) {
+		const char *e = getenv("NX2SIM_NET_SLOW_US");
+		us = e ? atoi(e) : 0;
+	}
+	if (us)
+		nx2h_sleep_ns((uint64_t)us * 1000);
+}
+#define recv(...) (slow(), recv(__VA_ARGS__))
+#define send(...) (slow(), send(__VA_ARGS__))
+#endif
 
 static uint64_t now_ms(void)
 {
@@ -153,6 +195,12 @@ static void wake(struct nat *nat)
 
 	if (nat->wake_fd >= 0)
 		send(nat->wake_fd, &c, 1, MSG_NOSIGNAL);
+}
+
+/* frames that wait for the kernel */
+static uint32_t queued(struct nat *nat)
+{
+	return nat->put - __atomic_load_n(&nat->taken, __ATOMIC_ACQUIRE);
 }
 
 /* ---------- building frames for the kernel ---------- */
@@ -181,9 +229,15 @@ static uint16_t fold(uint32_t sum)
 /* The next free slot of the queue, or NULL if the kernel is not keeping up. */
 static struct frame *queue_slot(struct nat *nat)
 {
-	if (nat->count == QUEUE_FRAMES)
+	if (queued(nat) == QUEUE_FRAMES)
 		return NULL;
-	return &nat->queue[(nat->head + nat->count) % QUEUE_FRAMES];
+	return &nat->queue[nat->put % QUEUE_FRAMES];
+}
+
+/* The slot is filled: the kernel may have it. */
+static void queue_put(struct nat *nat)
+{
+	__atomic_store_n(&nat->put, nat->put + 1, __ATOMIC_RELEASE);
 }
 
 /* Fills the Ethernet and IPv4 headers of an IPv4 frame whose payload (l4_len
@@ -221,7 +275,7 @@ static void queue_ip(struct nat *nat, struct frame *f, uint8_t proto, uint32_t s
 		put16(l4 + 6, check ? check : 0xffff);
 	}
 	f->len = 34 + l4_len;
-	nat->count++;
+	queue_put(nat);
 }
 
 /* Queues a TCP segment; with options, a SYN-ACK announcing our MSS. Returns 0
@@ -455,9 +509,14 @@ static void tcp_open(struct nat *nat, uint16_t gport, uint32_t remote, uint16_t 
 		if (kb > 0 && setsockopt(c->fd, SOL_SOCKET, SO_SNDBUF, &bytes, sizeof(bytes)))
 			COMPLAIN("send buffer of %d KB refused (error %d)\n", kb, errno);
 	}
+#ifdef NX2_SWITCH2
+	sa.sin_len = sizeof(sa);
+#endif
 	sa.sin_family = AF_INET;
 	sa.sin_port = htons(rport);
-	sa.sin_addr.s_addr = htonl(remote == NAT_GATEWAY ? INADDR_LOOPBACK : remote);
+	/* DNS libraries retry truncated UDP answers over TCP to the same virtual IP. */
+	sa.sin_addr.s_addr = htonl(remote == NAT_DNS && rport == 53 ? nat->dns :
+				  remote == NAT_GATEWAY ? INADDR_LOOPBACK : remote);
 	c->state = T_CONNECTING;
 	c->gport = gport;
 	c->remote = remote;
@@ -489,6 +548,7 @@ static void tcp_open(struct nat *nat, uint16_t gport, uint32_t remote, uint16_t 
 	}
 	c->timer = c->active = now_ms();
 	c->life = ++nat->lives;
+	nat->look = 1;
 	if (connect(c->fd, (struct sockaddr *)&sa, sizeof(sa)) && errno != EINPROGRESS) {
 		COMPLAIN("cannot connect to %u.%u.%u.%u:%u (error %d)\n", remote >> 24, remote >> 16 & 255,
 			 remote >> 8 & 255, remote & 255, rport, errno);
@@ -555,16 +615,31 @@ static void tcp_input(struct nat *nat, uint32_t remote, const uint8_t *tcp, size
 			acked = c->buf_len;
 		}
 		memmove(c->buf, c->buf + acked, c->buf_len - acked);
+		if (c->buf_len == TCP_BUFFER)
+			nat->look = 1;     /* it did not listen to this one */
 		c->buf_len -= acked;
 		c->snd_una = ack;
 		c->dup_acks = 0;
+		c->backoff = 0;
+		c->again_wait = 0;
 		c->timer = now_ms();
-	} else if (ack == c->snd_una && !data_len && window == c->guest_window &&
-		   c->snd_nxt != c->snd_una && ++c->dup_acks == 3) {
-		/* It is missing something: send again from what it acked. */
+	} else if (ack == c->snd_una && !data_len && window && window == c->guest_window &&
+		   c->snd_nxt != c->snd_una && ++c->dup_acks >= 3 && now_ms() - c->again >= c->again_wait) {
+		/* It is missing something: send again from what it acked, at once
+		 * (frames get lost in bunches here). But when that did not help and
+		 * it is still missing the same, wait 2, 4, 8 ... ms before the next
+		 * time. A guest short of socket memory throws the segment away
+		 * again and answers every other one with one more of these: the two
+		 * went on like that for good, in the kernel, and the program that
+		 * had to read the data never ran (Switch 2, session 65, Firefox
+		 * with many connections; tools/test-nat-pressure.sh). */
 		c->snd_nxt = c->snd_una;
 		c->fin_sent = c->fin_acked;
 		c->dup_acks = 0;
+		c->again = now_ms();
+		c->again_wait = c->again_wait ? c->again_wait * 2 : 2;
+		if (c->again_wait > AGAIN_MS)
+			c->again_wait = AGAIN_MS;
 	}
 	c->guest_window = window;
 
@@ -596,6 +671,8 @@ static void tcp_input(struct nat *nat, uint32_t remote, const uint8_t *tcp, size
 			if (!c->out)
 				keep = 0;
 			if (keep) {
+				if (!c->out_len)
+					nat->look = 1;
 				memcpy(c->out + c->out_len, tcp + hdr + n, keep);
 				c->out_len += keep;
 			}
@@ -684,6 +761,22 @@ static void udp_timers(struct nat *nat, uint64_t now)
 
 			if (!q->asked || now - q->asked_at < (q->asked == 1 ? 300 : 1000))
 				continue;
+			/* Two UDP attempts without a reply. Signal truncation to the
+			 * stub resolver. Never invent resource records or an address. */
+			if (q->asked >= 2 && q->port == 53 && q->len >= 12) {
+				struct frame *slot = queue_slot(nat);
+				if (slot && q->len <= FRAME_MAX - 42) {
+					uint8_t *udp = slot->data + 34;
+					put16(udp, 53);
+					put16(udp + 2, f->gport);
+					put16(udp + 4, 8 + q->len);
+					memcpy(udp + 8, q->question, q->len);
+					udp[10] |= 0x82;  /* QR + TC */
+					queue_ip(nat, slot, IPPROTO_UDP, NAT_DNS, 8 + q->len);
+					q->asked = 0;
+					continue;
+				}
+			}
 			if (q->asked >= 5) {
 				COMPLAIN("a name got no answer in %u ms\n", (unsigned)(now - q->first_asked));
 				q->asked = 0;
@@ -691,6 +784,9 @@ static void udp_timers(struct nat *nat, uint64_t now)
 			}
 			q->asked++;
 			q->asked_at = now;
+#ifdef NX2_SWITCH2
+			sa.sin_len = sizeof(sa);
+#endif
 			sa.sin_family = AF_INET;
 			sa.sin_port = htons(q->port);
 			sa.sin_addr.s_addr = htonl(nat->dns);
@@ -716,10 +812,17 @@ static void tcp_timers(struct nat *nat, uint64_t now)
 			queue_tcp(nat, c->remote, c->rport, c->gport, c->iss, c->rcv_nxt,
 				  TH_SYN | TH_ACK, NULL, 0);
 		} else if (c->state == T_OPEN) {
-			if (c->snd_nxt != c->snd_una && now - c->timer > RETRANSMIT_MS) {
+			if (c->snd_nxt != c->snd_una && now - c->timer > (uint64_t)RETRANSMIT_MS << c->backoff) {
 				c->timer = now;
 				c->snd_nxt = c->snd_una;
 				c->fin_sent = c->fin_acked;
+				if (c->backoff < 2)
+					c->backoff++;
+			} else if (c->snd_nxt == c->snd_una && c->buf_len && !c->guest_window && now - c->timer > RETRANSMIT_MS) {
+				/* Its window was shut, and the news that it opened may
+				 * have got lost: an old byte's place, it answers that. */
+				c->timer = now;
+				queue_tcp(nat, c->remote, c->rport, c->gport, c->snd_una - 1, c->rcv_nxt, TH_ACK, NULL, 0);
 			}
 			tcp_output(nat, c);
 		}
@@ -756,6 +859,7 @@ static struct udp_flow *udp_flow(struct nat *nat, uint16_t gport)
 	set_nonblocking(f->fd);
 	f->gport = gport;
 	f->life = ++nat->lives;
+	nat->look = 1;
 	memset(f->q, 0, sizeof(f->q));
 	return f;
 }
@@ -771,6 +875,9 @@ static void udp_input(struct nat *nat, uint32_t remote, const uint8_t *udp, size
 	if (!f)
 		return;
 	f->used = now_ms();
+#ifdef NX2_SWITCH2
+	sa.sin_len = sizeof(sa);
+#endif
 	sa.sin_family = AF_INET;
 	sa.sin_port = htons(get16(udp + 2));
 	if (remote == NAT_DNS) {
@@ -808,7 +915,11 @@ static void udp_input(struct nat *nat, uint32_t remote, const uint8_t *udp, size
 		remote = INADDR_LOOPBACK;
 	}
 	sa.sin_addr.s_addr = htonl(remote);
-	sendto(f->fd, udp + 8, get16(udp + 4) - 8, MSG_NOSIGNAL, (struct sockaddr *)&sa, sizeof(sa));
+	if (sendto(f->fd, udp + 8, get16(udp + 4) - 8, 0, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+		static unsigned errors;
+		if (errors++ < 8)
+			COMPLAIN("UDP send port %u failed errno=%d\n", ntohs(sa.sin_port), errno);
+	}
 }
 
 static void udp_host_event(struct nat *nat, struct udp_flow *f)
@@ -877,28 +988,15 @@ static void arp_input(struct nat *nat, const uint8_t *frame, size_t len)
 	memcpy(arp + 14, frame + 38, 4);   /* the address asked for */
 	memcpy(arp + 18, frame + 22, 10);  /* back to the asker */
 	f->len = 42;
-	nat->count++;
+	queue_put(nat);
 }
 
-static int nat_tx(struct lkl_netdev *nd, struct iovec *iov, int cnt)
+/* A frame from the guest; lock held. */
+static void guest_frame(struct nat *nat, const struct frame *f)
 {
-	struct nat *nat = (struct nat *)nd;
-	uint8_t frame[FRAME_MAX], *ip = frame + 14;
-	size_t len = 0, total = 0, ihl, ip_len;
+	const uint8_t *frame = f->data, *ip = frame + 14;
+	size_t len = f->len, ihl, ip_len;
 
-	for (int i = 0; i < cnt; i++) {
-		size_t n = iov[i].iov_len;
-
-		total += n;
-		if (n > sizeof(frame) - len)
-			n = sizeof(frame) - len;
-		memcpy(frame + len, iov[i].iov_base, n);
-		len += n;
-	}
-	if (len < 34 || total > sizeof(frame))
-		return total;
-
-	pthread_mutex_lock(&nat->lock);
 	if (get16(frame + 12) == 0x0806) {
 		arp_input(nat, frame, len);
 	} else if (get16(frame + 12) == 0x0800 && (ip[0] >> 4) == 4) {
@@ -912,33 +1010,123 @@ static int nat_tx(struct lkl_netdev *nd, struct iovec *iov, int cnt)
 				udp_input(nat, get32(ip + 16), ip + ihl, ip_len - ihl);
 		}
 	}
-	if (nat->count)
-		wake(nat);
-	pthread_mutex_unlock(&nat->lock);
+}
+
+/* After work of others than the poll thread: must it look again? Lock held.
+ * It is told once each time it waits. */
+static int needs_look(struct nat *nat)
+{
+	int yes = nat->waiting && (nat->look || queued(nat));
+
+	nat->look = 0;
+	if (yes)
+		nat->waiting = 0;
+	return yes;
+}
+
+/* The thread for what the kernel sends. */
+static void from_kernel(void *arg)
+{
+	struct nat *nat = arg;
+
+	for (;;) {
+		uint32_t put = __atomic_load_n(&nat->sent_put, __ATOMIC_ACQUIRE);
+		int look;
+
+		if (nat->sent_done == put) {
+			if (__atomic_load_n(&nat->stop, __ATOMIC_ACQUIRE))
+				return;
+			nx2h_wait_on_address(&nat->sent_put, put, 1000000000LL);
+			continue;
+		}
+		pthread_mutex_lock(&nat->lock);
+		/* Not all at once: the poll thread wants the lock as well. */
+		for (int i = 0; i < 64 && nat->sent_done != put; i++) {
+			guest_frame(nat, &nat->sent[nat->sent_done % SENT_FRAMES]);
+			__atomic_store_n(&nat->sent_done, nat->sent_done + 1, __ATOMIC_RELEASE);
+		}
+		look = needs_look(nat);
+		pthread_mutex_unlock(&nat->lock);
+		if (look)
+			wake(nat);
+	}
+}
+
+/* Without the thread nat_tx does its work itself, in the kernel's context. It
+ * must not wait there without bound: that froze the whole guest once the
+ * lock's holder needed LKL's CPU in turn. TCP sends a dropped frame again. */
+static int lock_bounded(struct nat *nat)
+{
+	uint64_t t0 = nx2h_monotonic_ns();
+
+	while (pthread_mutex_trylock(&nat->lock)) {
+		if (nx2h_monotonic_ns() - t0 > 50000000ULL)
+			return 0;
+		nx2h_sleep_ns(200000);
+	}
+	return 1;
+}
+
+/* Both run with LKL's CPU held, and one at a time for each: virtio has a lock
+ * for either direction. */
+static int nat_tx(struct lkl_netdev *nd, struct iovec *iov, int cnt)
+{
+	struct nat *nat = (struct nat *)nd;
+	uint32_t at = nat->sent_put;
+	struct frame *f = &nat->sent[at % SENT_FRAMES];
+	int room = at - __atomic_load_n(&nat->sent_done, __ATOMIC_ACQUIRE) < SENT_FRAMES;
+	size_t len = 0, total = 0;
+
+	for (int i = 0; i < cnt; i++) {
+		size_t n = iov[i].iov_len;
+
+		total += n;
+		if (n > FRAME_MAX - len)
+			n = FRAME_MAX - len;
+		if (room)
+			memcpy(f->data + len, iov[i].iov_base, n);
+		len += n;
+	}
+	if (len < 34 || total > FRAME_MAX)
+		return total;
+	if (!room) {   /* like a network card that is not kept up with */
+		COMPLAIN("%d frames from Linux wait, one is dropped\n", SENT_FRAMES);
+		return total;
+	}
+	f->len = len;
+	if (nat->running) {
+		__atomic_store_n(&nat->sent_put, at + 1, __ATOMIC_RELEASE);
+		nx2h_wake_address(&nat->sent_put, 1);
+	} else if (lock_bounded(nat)) {
+		guest_frame(nat, f);
+		int look = needs_look(nat);
+		pthread_mutex_unlock(&nat->lock);
+		if (look)
+			wake(nat);
+	} else {
+		COMPLAIN("lock busy for 50 ms, a frame from Linux is dropped\n");
+	}
 	return total;
 }
 
 static int nat_rx(struct lkl_netdev *nd, struct iovec *iov, int cnt)
 {
 	struct nat *nat = (struct nat *)nd;
-	struct frame *f;
+	uint32_t at = nat->taken;
+	const struct frame *f = &nat->queue[at % QUEUE_FRAMES];
 	size_t done = 0;
-	int len = -1;
+	int len;
 
-	pthread_mutex_lock(&nat->lock);
-	if (nat->count) {
-		f = &nat->queue[nat->head];
-		len = f->len;
-		for (int i = 0; i < cnt && done < f->len; i++) {
-			size_t n = f->len - done < iov[i].iov_len ? f->len - done : iov[i].iov_len;
+	if (at == __atomic_load_n(&nat->put, __ATOMIC_ACQUIRE))
+		return -1;
+	len = f->len;
+	for (int i = 0; i < cnt && done < f->len; i++) {
+		size_t n = f->len - done < iov[i].iov_len ? f->len - done : iov[i].iov_len;
 
-			memcpy(iov[i].iov_base, f->data + done, n);
-			done += n;
-		}
-		nat->head = (nat->head + 1) % QUEUE_FRAMES;
-		nat->count--;
+		memcpy(iov[i].iov_base, f->data + done, n);
+		done += n;
 	}
-	pthread_mutex_unlock(&nat->lock);
+	__atomic_store_n(&nat->taken, at + 1, __ATOMIC_RELEASE);
 	return len;
 }
 
@@ -961,16 +1149,28 @@ static int nat_poll(struct lkl_netdev *nd)
 		uint64_t now = now_ms();
 		int n = 0, ready;
 
-		if (nat->closing) {
+		/* This thread waits in poll(), not in a wait of the host layer
+		 * that would send it away after a fatal error: look here. */
+		if (nat->closing || nx2h_fatal_requested()) {
 			pthread_mutex_unlock(&nat->lock);
 			return LKL_DEV_NET_POLL_HUP;
 		}
 		tcp_timers(nat, now);
 		udp_timers(nat, now);
-		if (nat->count) {
+		/* Frames wait for the kernel. Offer them again only if it took some
+		 * since the last offer, or after a few milliseconds: while the guest
+		 * has no RX buffers free, returning at once kept this thread spinning.
+		 * The guest's RX refill delivers queued frames itself (virtio notify,
+		 * nat_rx). */
+		uint32_t have = queued(nat);
+
+		if (have && (have != nat->rx_offered || now - nat->rx_offered_at >= 4)) {
+			nat->rx_offered = have;
+			nat->rx_offered_at = now;
 			pthread_mutex_unlock(&nat->lock);
 			return LKL_DEV_NET_POLL_RX;
 		}
+		int room = have < QUEUE_FRAMES;
 
 		fds[n].fd = nat->wake_fd;
 		fds[n].events = POLLIN;
@@ -979,7 +1179,7 @@ static int nat_poll(struct lkl_netdev *nd)
 			struct tcp_conn *c = &nat->tcp[i];
 			short events = c->state == T_CONNECTING ? POLLOUT :
 				       (c->state == T_OPEN && !c->host_eof &&
-					c->buf_len < TCP_BUFFER) ? POLLIN : 0;
+					c->buf_len < TCP_BUFFER && room) ? POLLIN : 0;
 
 			if (c->state == T_OPEN && c->out_len)
 				events |= POLLOUT;
@@ -999,7 +1199,8 @@ static int nat_poll(struct lkl_netdev *nd)
 				close(f->fd);
 				f->fd = -1;
 			}
-			if (f->fd < 0)
+			/* a full queue: what the socket brings could not be stored */
+			if (f->fd < 0 || !room)
 				continue;
 			fds[n].fd = f->fd;
 			fds[n].events = POLLIN;
@@ -1008,21 +1209,22 @@ static int nat_poll(struct lkl_netdev *nd)
 			who[n++].fd = f->fd;
 		}
 
+		nat->waiting = 1;
+		nat->look = 0;
 		pthread_mutex_unlock(&nat->lock);
 		/* Short, in case the socket that wakes us does not: frames then
 		 * wait for the next look. */
 		ready = poll(nat->wake_fd >= 0 ? fds : fds + 1, nat->wake_fd >= 0 ? n : n - 1,
-			     nat->wake_fd >= 0 ? 20 : 5);
-		pthread_mutex_lock(&nat->lock);
-		if (ready <= 0)
-			continue;
-
-		if (nat->wake_fd >= 0 && fds[0].revents) {
+			     have ? 4 : nat->wake_fd >= 0 ? 20 : 5);
+		if (ready > 0 && nat->wake_fd >= 0 && fds[0].revents) {
 			char drain[64];
 
-			while (recv(nat->wake_fd, drain, sizeof(drain), 0) > 0)
-				;
+			recv(nat->wake_fd, drain, sizeof(drain), 0);
 		}
+		pthread_mutex_lock(&nat->lock);
+		nat->waiting = 0;
+		if (ready <= 0)
+			continue;
 		for (int k = 1; k < n; k++) {
 			int i = who[k].index;
 
@@ -1054,6 +1256,11 @@ static void nat_free(struct lkl_netdev *nd)
 {
 	struct nat *nat = (struct nat *)nd;
 
+	if (nat->running) {
+		__atomic_store_n(&nat->stop, 1, __ATOMIC_RELEASE);
+		nx2h_wake_address(&nat->sent_put, 1);
+		nx2h_thread_join(nat->thread);
+	}
 	for (int i = 0; i < MAX_TCP; i++)
 		if (nat->tcp[i].state != T_FREE)
 			tcp_free(&nat->tcp[i]);
@@ -1063,6 +1270,7 @@ static void nat_free(struct lkl_netdev *nd)
 	if (nat->wake_fd >= 0)
 		close(nat->wake_fd);
 	free(nat->queue);
+	free(nat->sent);
 	free(nat);
 }
 
@@ -1084,6 +1292,9 @@ static int wake_socket(void)
 
 	if (fd < 0)
 		return -1;
+#ifdef NX2_SWITCH2
+	sa.sin_len = sizeof(sa);
+#endif
 	sa.sin_family = AF_INET;
 	sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) ||
@@ -1103,7 +1314,10 @@ struct lkl_netdev *nat_create(uint32_t dns, uint32_t dns2, uint8_t mac[6])
 	if (!nat)
 		return NULL;
 	nat->queue = malloc(QUEUE_FRAMES * sizeof(*nat->queue));
-	if (!nat->queue) {
+	nat->sent = malloc(SENT_FRAMES * sizeof(*nat->sent));
+	if (!nat->queue || !nat->sent) {
+		free(nat->queue);
+		free(nat->sent);
 		free(nat);
 		return NULL;
 	}
@@ -1117,5 +1331,19 @@ struct lkl_netdev *nat_create(uint32_t dns, uint32_t dns2, uint8_t mac[6])
 	for (int i = 0; i < MAX_UDP; i++)
 		nat->udp[i].fd = -1;
 	memcpy(mac, guest_mac, 6);
+	nat->running = !nx2h_thread_create(&nat->thread, from_kernel, nat, NULL, 256 * 1024, -1);
+	if (!nat->running)
+		NX2_LOGW(NET, 14093, "no thread for the network: frames are handled in the kernel's context");
 	return &nat->dev;
+}
+
+void nat_set_dns(struct lkl_netdev *nd, uint32_t dns, uint32_t dns2)
+{
+	if (!nd || !dns)
+		return;
+	struct nat *nat = (struct nat *)nd;
+	pthread_mutex_lock(&nat->lock);
+	nat->dns = ntohl(dns);
+	nat->dns2 = (dns2 && dns2 != dns) ? ntohl(dns2) : 0;
+	pthread_mutex_unlock(&nat->lock);
 }

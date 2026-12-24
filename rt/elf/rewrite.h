@@ -11,7 +11,7 @@
  *                     or SIGILL to the guest process only
  *   MRS of EL1/debug  ID registers (MIDR_EL1, ID_AA64*), which Linux emulates
  *   registers         for EL0 and Horizon does not: veneer loads the value
- *                     NX2Linux reports (consistent with AT_HWCAP)
+ *                     NX2PC reports (consistent with AT_HWCAP)
  *   MRS CTR_EL0,      emulated as well (EL0 access depends on SCTLR bits
  *   CNTFRQ_EL0        that are not known for the game's process)
  *   MSR to EL1        SIGILL, as on Linux
@@ -32,7 +32,7 @@
 enum nx2_site_kind {
 	NX2_SITE_SVC = 1,
 	NX2_SITE_TRAP,      /* BRK, HVC, SMC, MSR to EL1, unknown system register */
-	NX2_SITE_MRS_EMU,   /* MRS of a register whose value NX2Linux supplies */
+	NX2_SITE_MRS_EMU,   /* MRS of a register whose value NX2PC supplies */
 	NX2_SITE_INPLACE,   /* rewritten in place, no veneer */
 };
 
@@ -53,7 +53,7 @@ struct nx2_rewrite_stats {
 #define NX2_SYSREG(op0, op1, crn, crm, op2) \
 	((uint16_t)((((op0) & 1) << 14) | ((op1) << 11) | ((crn) << 7) | ((crm) << 3) | (op2)))
 
-/* Returns the value NX2Linux reports for an emulated MRS, or sets *trap when
+/* Returns the value NX2PC reports for an emulated MRS, or sets *trap when
  * reading it is not allowed (Linux would deliver SIGILL as well). */
 uint64_t nx2_sysreg_value(uint16_t sysreg, int *known, int *trap);
 
@@ -67,6 +67,10 @@ int nx2_classify(uint32_t *insn, struct nx2_site *site);
 int nx2_scan(uint8_t *code, uint64_t len, uint64_t base_off,
 	     int (*add)(void *ctx, const struct nx2_site *s), void *ctx,
 	     struct nx2_rewrite_stats *st);
+
+/* Takes the writes to address 0 out that come right before a program's call
+ * of abort(). Returns how many. */
+int nx2_quiet_crashes(uint8_t *code, uint64_t len);
 
 /* --- encodings used by the veneer builder --- */
 static inline uint32_t nx2_enc_b(uint64_t from, uint64_t to, int *ok)

@@ -28,6 +28,6 @@ int nx2_session_poll(struct nx2_session *s);
 /* hang up (SIGHUP to the session as on a closed terminal), wait up to
  * wait_ms for it to end, then SIGKILL what is left of the session */
 void nx2_session_stop(struct nx2_session *s, int wait_ms);
-/* the guest's hostname from /etc/hostname (or "nx2linux"), set in the kernel */
+/* the guest's hostname from /etc/hostname (or "nx2pc"), set in the kernel */
 void nx2_set_hostname(void);
 #endif

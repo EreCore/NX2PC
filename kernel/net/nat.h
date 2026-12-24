@@ -21,5 +21,7 @@ struct lkl_netdev;
 /* dns is the resolver of the host, as an IPv4 address in network byte order.
  * mac receives the address to give the device (lkl_netdev_args). */
 struct lkl_netdev *nat_create(uint32_t dns, uint32_t dns2, uint8_t mac[6]);
+/* Update host upstream DNS resolvers dynamically (e.g. when Wi-Fi connects after boot). */
+void nat_set_dns(struct lkl_netdev *nd, uint32_t dns, uint32_t dns2);
 
 #endif

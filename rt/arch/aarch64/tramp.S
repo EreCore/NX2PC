@@ -28,6 +28,7 @@
 #define NX2F_HOST_SP 304
 #define NX2F_HOST_TP 312
 #define NX2F_Q 320
+#define NX2T_IN_GUEST 832
 #define KEY_TABLE 4096
 
 	.text
@@ -59,7 +60,8 @@ nx2_tramp:
 	/* not found: a guest thread that was never registered cannot be */
 	brk	#0x4e58
 2:	ldr	x16, [x3, #8]
-	/* x16 = thread = frame */
+	/* x16 = thread = frame; leaving guest user code into runtime */
+	str	wzr, [x16, #NX2T_IN_GUEST]
 	ldp	x0, x1, [sp]
 	stp	x0, x1, [x16, #0]
 	ldp	x0, x1, [sp, #16]
@@ -149,6 +151,8 @@ nx2_resume_x16:
 	msr	tpidr_el0, x0
 	ldr	x30, [x16, #NX2F_RESUME]
 	ldr	x0, [x16, #NX2F_SP]
+	mov	w1, #1
+	str	w1, [x16, #NX2T_IN_GUEST]
 	cbz	x30, 5f
 	/* at an svc site: the veneer pops x16 and x30 */
 	sub	x0, x0, #16
@@ -209,6 +213,104 @@ nx2_enter_asm:
 	str	x1, [x16, #NX2F_HOST_TP]
 	b	nx2_resume_x16
 	.size nx2_enter_asm, . - nx2_enter_asm
+
+	/* nx2_hostcall: single-address-space guest -> host GPU function bridge.
+	 * Entered from a W^X guest thunk with x16 = host function pointer,
+	 * x0..x8 & q0..q7 = call arguments, [sp, #0..63] = stack arguments.
+	 * Switches tpidr_el0 to host TLS, invokes host fn, restores guest TLS. */
+	.balign 16
+	.global nx2_hostcall
+	.type nx2_hostcall, %function
+nx2_hostcall:
+	mov	x17, sp
+	sub	sp, sp, #320
+	stp	x29, x30, [sp, #64]
+	stp	x19, x20, [sp, #80]
+	stp	x21, x22, [sp, #96]
+	mov	x20, x17		/* orig guest sp */
+	mov	x21, x16		/* target host function */
+	stp	x0, x1, [sp, #112]
+	stp	x2, x3, [sp, #128]
+	stp	x4, x5, [sp, #144]
+	stp	x6, x7, [sp, #160]
+	str	x8, [sp, #176]
+	stp	q0, q1, [sp, #192]
+	stp	q2, q3, [sp, #224]
+	stp	q4, q5, [sp, #256]
+	stp	q6, q7, [sp, #288]
+	/* Forward up to 8 stack arguments (64 bytes) */
+	ldp	x0, x1, [x20, #0]
+	stp	x0, x1, [sp, #0]
+	ldp	x0, x1, [x20, #16]
+	stp	x0, x1, [sp, #16]
+	ldp	x0, x1, [x20, #32]
+	stp	x0, x1, [sp, #32]
+	ldp	x0, x1, [x20, #48]
+	stp	x0, x1, [sp, #48]
+#ifdef NX2_SIM
+	mov	x8, #178		/* gettid */
+	svc	#0
+#else
+	mrs	x0, tpidrro_el0
+#endif
+	adrp	x1, nx2_key_table
+	add	x1, x1, :lo12:nx2_key_table
+	and	x2, x0, #(KEY_TABLE - 1)
+10:	add	x3, x1, x2, lsl #4
+	ldr	x16, [x3]
+	cmp	x16, x0
+	b.eq	11f
+	add	x2, x2, #1
+	and	x2, x2, #(KEY_TABLE - 1)
+	cbnz	x16, 10b
+	brk	#0x4e59
+11:	ldr	x22, [x3, #8]
+	str	wzr, [x22, #NX2T_IN_GUEST]
+	str	x21, [x22, #840]	/* last GPU host function */
+	str	x30, [x22, #848]	/* caller in guest code */
+	mrs	x19, tpidr_el0
+	ldr	x0, [x22, #NX2F_HOST_TP]
+	msr	tpidr_el0, x0
+	ldp	q0, q1, [sp, #192]
+	ldp	q2, q3, [sp, #224]
+	ldp	q4, q5, [sp, #256]
+	ldp	q6, q7, [sp, #288]
+	ldp	x0, x1, [sp, #112]
+	ldp	x2, x3, [sp, #128]
+	ldp	x4, x5, [sp, #144]
+	ldp	x6, x7, [sp, #160]
+	ldr	x8, [sp, #176]
+	blr	x21
+	msr	tpidr_el0, x19
+	mov	w16, #1
+	str	w16, [x22, #NX2T_IN_GUEST]
+	ldp	x29, x30, [sp, #64]
+	ldp	x19, x20, [sp, #80]
+	ldp	x21, x22, [sp, #96]
+	add	sp, sp, #320
+	ret
+	.size nx2_hostcall, . - nx2_hostcall
+
+	.balign 16
+	.global nx2_fault_switch_and_recover
+	.type nx2_fault_switch_and_recover, %function
+nx2_fault_switch_and_recover:
+	/* x0 = host_sp, x1 = host_tp, x2 = recovery fn, x3 = thread arg */
+	msr	tpidr_el0, x1
+	mov	sp, x0
+	mov	x0, x3
+	mov	x29, xzr
+	mov	x30, xzr
+	br	x2
+	.size nx2_fault_switch_and_recover, . - nx2_fault_switch_and_recover
+
+	.balign 4
+	.global nx2_gpu_missing_stub
+	.type nx2_gpu_missing_stub, %function
+nx2_gpu_missing_stub:
+	mov	x0, #-7			/* VK_ERROR_EXTENSION_NOT_PRESENT */
+	ret
+	.size nx2_gpu_missing_stub, . - nx2_gpu_missing_stub
 
 	.bss
 	.balign 16

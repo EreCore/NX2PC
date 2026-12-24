@@ -1,4 +1,4 @@
-# NX2Linux: not started in the Plasma session on the console (every KDE
+# NX2PC: not started in the Plasma session on the console (every KDE
 # process costs ~150-200 MiB there: libraries are not shared between
 # processes). Overrides /etc/xdg/autostart/baloo_file.desktop through
 # XDG_CONFIG_DIRS (nx2-desktop.sh); a file of the same name in

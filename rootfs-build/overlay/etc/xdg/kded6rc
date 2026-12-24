@@ -1,0 +1,86 @@
+# NX2PC: kded6 modules that are not loaded at session start on the console.
+# Every module is a plugin with its own libraries, and NX2PC shares no
+# library between processes: kded6 held 146 images / 196 MiB in sandbox 0.5.1.
+# Extra libraries per module (DT_NEEDED beyond kded6 itself) in brackets.
+# Kept: statusnotifierwatcher (system tray icons), ktimezoned, screenreader,
+# plasma_accentcolor_service and the modules that load on demand only.
+# System Settings > Background Services can start or re-enable any of them
+# (that writes ~/.config/kded6rc, which overrides this file).
+
+[General]
+CheckUpdates=false
+
+# global menu bar service, only for the Global Menu widget [+78 images]
+[Module-appmenu]
+autoload=false
+
+# volume/microphone keys; NX2PC has no sound server yet [+26]
+[Module-audioshortcutsservice]
+autoload=false
+
+# Baloo file search (indexing is off, baloofilerc) [+29]
+[Module-baloosearchmodule]
+autoload=false
+
+# mounts removable media; the console has none in the guest [+8]
+[Module-device_automounter]
+autoload=false
+
+# sounds/notices for plugged USB devices [+13]
+[Module-devicenotifications]
+autoload=false
+
+# yearly KDE donation reminder [+47]
+[Module-donationmessage]
+autoload=false
+
+# low disk space warning for the home folder [+57]
+[Module-freespacenotifier]
+autoload=false
+
+# online accounts (KAccounts) [+12]
+[Module-kded_accounts]
+autoload=false
+
+# day/night look-and-feel switching [+18]
+[Module-lookandfeelautoswitcher]
+autoload=false
+
+# media keys for MPRIS players [+47]
+[Module-mprisservice]
+autoload=false
+
+# systemd-oomd notices; NX2PC has no systemd [+47]
+[Module-oom_notifier]
+autoload=false
+
+# global shortcuts for log out / shut down (Ctrl+Alt+Del); the application
+# launcher's Leave entries keep working [+47]
+[Module-plasma_session_shortcuts]
+autoload=false
+
+# notices from remote (network) folders [+29]
+[Module-remotenotifier]
+autoload=false
+
+# Samba share watcher [+29]
+[Module-smbwatcher]
+autoload=false
+
+# trash full/empty notices for the trash icon [+34]
+[Module-trashdirnotify]
+autoload=false
+
+# proxy auto-detection (WPAD) [+34]
+[Module-wpad_detector]
+autoload=false
+
+# automatic timezone via GeoClue / removable media UI / file name search
+[Module-geotimezoned]
+autoload=false
+
+[Module-soliduiserver]
+autoload=false
+
+[Module-filenamesearchmodule]
+autoload=false

@@ -1,5 +1,5 @@
 /* mprotect parts of one mapping, then fork: the snapshot must only read
- * readable pages (NX2Linux 0.5.0 split of data areas) */
+ * readable pages (NX2PC 0.5.0 split of data areas) */
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>

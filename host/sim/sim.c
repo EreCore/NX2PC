@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * nx2host for the sandbox: Linux user space (native or qemu-aarch64) that
- * behaves like a Switch 2 game's process as far as NX2Linux can tell.
+ * behaves like a Switch 2 game's process as far as NX2PC can tell.
  *
  * Enforced (an attempt fails as it would on the console):
  *   - memory is never writable and executable at once; images are mapped
@@ -9,14 +9,19 @@
  *   - RO's table of image mappings (4096) and the thread resource limit;
  *   - the kernel system resource (KSystemResource) budget, with a cost model
  *     of page tables and memory blocks (see COST_* below). This is a model,
- *     calibrated against the console diagnostics.
+ *     not a measurement: docs/SANDBOX.md says what it is based on, and the
+ *     console's diagnostics correct it.
  *   - a guest fault ends everything (the fault handler reports and exits,
  *     as on the console where the whole game process dies).
  * Fault injection (NX2SIM_FAULTS): see parse_faults().
  */
 #define _GNU_SOURCE
 #include "nx2host.h"
+#include "../holds.h"
+#include "../horizon/exit_policy.h"
+#include "nx2sim.h"
 #include "nx2diag.h"
+#include "nx2trace.h"
 
 #include <errno.h>
 #include <linux/futex.h>
@@ -29,12 +34,13 @@
 #include <sys/mman.h>
 #include <sys/random.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <ucontext.h>
 #include <unistd.h>
 
-/* ---------- profiles (values measured on the console) ---------- */
+/* ---------- profiles (values: docs/BESTANDSAUFNAHME.md) ---------- */
 struct profile {
 	const char *name, *title;
 	uint64_t mem_total, mem_used_by_game, nro_reserve;
@@ -45,15 +51,15 @@ struct profile {
 #define MiB (1024ULL * 1024)
 #define KiB 1024ULL
 static const struct profile profiles[] = {
-	/* Civilization VII: 6869 MB, 4127 MB used at start, 2048 KiB sysres. In use when NX2Linux
-	 * started on the console: 1464 KiB (0.2.2, stage 4, after earlier crashed runs) and 320 KiB
-	 * (0.2.4, session 000014, 2026-12-09; peak 780 KiB after uname/bash/pacman). Default: the
-	 * 0.2.4 value; NX2SIM_SYSRES_START=1464 models the worst case measured. */
+	/* Civilization VII. NX2SIM_SYSRES_START=1464 models the worst observed start. */
 	{ "civ7", "0100c3601518c000", 6869 * MiB, 4127 * MiB, 96 * MiB, 2048 * KiB, 330 * KiB, 64, 6 },
 	/* Mario Kart World: 9024 MB, 4806 MB used, 65536 KiB sysres (measured) */
 	{ "mkw", "0400c3f00006e000", 9024 * MiB, 4806 * MiB, 96 * MiB, 65536 * KiB, 3772 * KiB, 128, 6 },
-	/* Unlimited-ish, for functional tests that are not about resources */
-	{ "generic", "sim:generic", 16384 * MiB, 0, 0, 1024 * MiB, 0, 1024, 6 },
+	/* Session 29: the loader heap is counted as used by the OS, yet
+	 * 8803 MiB was available to malloc, less the host reserve of 256. */
+	{ "mkw-064", "0400c3f00006e000", 9024 * MiB, 221 * MiB, 256 * MiB, 65536 * KiB, 272 * KiB, 128, 6 },
+	/* Synthetic pressure: civ7 kernel limits, smaller guest memory budget. */
+	{ "stress", "sim:stress", 512 * MiB, 0, 0, 2048 * KiB, 330 * KiB, 64, 6 },
 };
 
 /* Kernel cost model. Horizon allocates page tables and KMemoryBlocks of an
@@ -62,9 +68,15 @@ static const struct profile profiles[] = {
 #define COST_L2_TABLE 4096ULL   /* per 1 GiB of address space touched */
 #define COST_BLOCK 64ULL        /* per KMemoryBlock (one per run of equal state) */
 #define COST_THREAD 1024ULL     /* TLS slot share + stack mapping blocks */
+/* Civ VII 0.4.1 Konsole: 1896 vs 1761 KiB with 201 live images. Attribute
+ * the residual to staging metadata, rounded to the nearest byte per map.
+ * Refund it on unmap, including the unmap before a RELRO remap. */
+#define COST_STAGING 688ULL
 
 #define DATA_WINDOW (64ULL << 30)
 #define IMAGE_WINDOW (64ULL << 30)   /* as host/horizon asks for (0.5.0; was 8 GiB) */
+#define IMAGE_PARTS 3                /* the window and two more of its size for huge reservations */
+#define ALL_WINDOWS (DATA_WINDOW + IMAGE_PARTS * IMAGE_WINDOW)
 #define MAX_IMAGE_MAPS 4096
 
 static struct {
@@ -72,19 +84,18 @@ static struct {
 	struct nx2h_info info;
 	struct nx2h_stats st;
 	pthread_mutex_t lock;
-	uint64_t data_base, image_base;
+	uint64_t data_base, image_base[IMAGE_PARTS];
 	/* page-table bookkeeping: refcounts per 2 MiB and per 1 GiB slot */
-	uint16_t *l3_ref;          /* (DATA_WINDOW + IMAGE_WINDOW) / 2 MiB entries */
+	uint16_t *l3_ref;          /* ALL_WINDOWS / 2 MiB entries */
 	uint16_t *l2_ref;
 	uint64_t mem_budget;
 	/* fault injection */
-	struct { int every, after, count; } f_data, f_image, f_thread, f_sysres;
+	struct { uint64_t every, after, count; } f_data, f_image, f_thread, f_sysres, f_io, f_crash;
 	int f_selfid;
-	uint64_t ops;
 	char app_dir[512], diag_dir[512], exch_dir[512];
 } S = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
-struct image_rec { uint64_t dst, len; void *stage; int64_t blocks; int used; };
+struct image_rec { uint64_t dst, len; void *stage; int64_t blocks; };
 static struct image_rec images[MAX_IMAGE_MAPS];
 
 /* stacks the sim allocated (charged to memory), refunded at join */
@@ -115,6 +126,8 @@ const char *nx2h_strerror(int e)
  *                   (as on Horizon in 0.2.2: kernel bug "unbalanced put")
  *   after=N  the N+1-th call and all later ones fail
  *   every=N  every N-th call fails
+ *   io:after=N     fail block requests before touching any buffer
+ *   crash:after=N  terminate the simulator at image map attempt N+1
  * Each kind fails with the error its real counterpart gives (ENOMEM,
  * EMAPS/ERESOURCE, ELIMIT, ERESOURCE). */
 static void parse_faults(void)
@@ -128,18 +141,19 @@ static void parse_faults(void)
 		char kind[16];
 		char mode[8];
 		int n;
-		if (sscanf(tok, "%15[^:]:%7[^=]=%d", kind, mode, &n) != 3)
+		if (sscanf(tok, "%15[^:]:%7[^=]=%d", kind, mode, &n) != 3 || n < 0)
 			continue;
 		if (!strcmp(kind, "selfid")) {
 			S.f_selfid = n != 0;
 			continue;
 		}
 		typeof(S.f_data) *t = !strcmp(kind, "data") ? &S.f_data : !strcmp(kind, "image") ? &S.f_image :
-			!strcmp(kind, "thread") ? &S.f_thread : !strcmp(kind, "sysres") ? &S.f_sysres : NULL;
+			!strcmp(kind, "thread") ? &S.f_thread : !strcmp(kind, "sysres") ? &S.f_sysres :
+			!strcmp(kind, "io") ? &S.f_io : !strcmp(kind, "crash") ? &S.f_crash : NULL;
 		if (!t)
 			continue;
 		if (!strcmp(mode, "after"))
-			t->after = n + 1;
+			t->after = (uint64_t)n + 1;
 		else if (!strcmp(mode, "every"))
 			t->every = n;
 	}
@@ -156,16 +170,49 @@ static int inject(typeof(S.f_data) *t)
 	return 0;
 }
 
+/* Buffer IPC needs working space even after RO refuses new images. */
+int nx2sim_io_error(void)
+{
+	pthread_mutex_lock(&S.lock);
+	int fail = inject(&S.f_io) || S.p->sysres_total - S.st.sysres_used < 32 * KiB;
+	pthread_mutex_unlock(&S.lock);
+	return fail;
+}
+
+int nx2sim_parameter(const char *name, uint64_t max, uint64_t *value)
+{
+	const char *s = getenv(name);
+	if (!s)
+		return 0;
+	char *end;
+	errno = 0;
+	uint64_t n = strtoull(s, &end, 10);
+	if (errno || *s < '0' || *s > '9' || *end || n > max) {
+		fprintf(stderr, "%s: invalid value '%s' (max %llu)\n", name, s, (unsigned long long)max);
+		return NX2H_EINVAL;
+	}
+	*value = n;
+	return 0;
+}
+
 /* ---------- kernel cost model ---------- */
-static uint64_t l3_slots(void) { return (DATA_WINDOW + IMAGE_WINDOW) >> 21; }
+static uint64_t l3_slots(void) { return ALL_WINDOWS >> 21; }
+
+/* the part of the image window that holds [addr, addr + len), -1: none */
+static int image_part(uint64_t addr, uint64_t len)
+{
+	for (int i = 0; i < IMAGE_PARTS; i++)
+		if (S.image_base[i] && addr >= S.image_base[i] && len <= IMAGE_WINDOW &&
+		    addr - S.image_base[i] <= IMAGE_WINDOW - len)
+			return i;
+	return -1;
+}
 
 static size_t slot_index(uint64_t addr, int shift)
 {
-	uint64_t off;
-	if (addr >= S.image_base && addr < S.image_base + IMAGE_WINDOW)
-		off = DATA_WINDOW + (addr - S.image_base);
-	else
-		off = addr - S.data_base;
+	int part = image_part(addr, 1);
+	uint64_t off = part < 0 ? addr - S.data_base :
+				  DATA_WINDOW + (uint64_t)part * IMAGE_WINDOW + (addr - S.image_base[part]);
 	return (size_t)(off >> shift);
 }
 
@@ -242,21 +289,98 @@ static int mem_charge(int64_t bytes)
 		return NX2H_ENOMEM;
 	}
 	S.st.mem_used = (uint64_t)((int64_t)S.st.mem_used + bytes);
+	if (S.st.mem_used > S.st.mem_peak)
+		S.st.mem_peak = S.st.mem_used;
 	S.st.mem_free = S.mem_budget - S.st.mem_used;
 	return 0;
 }
 
-/* ---------- the fault handler: a fault ends everything ---------- */
+/* ---------- the fault handler: isolate guest faults, crash on host faults ---------- */
+static nx2h_guest_fault_fn volatile sim_guest_fault_hook;
+static volatile int sim_fatal_flag;
+static char sim_fatal_reason[160];
+
+void nx2h_set_guest_fault_handler(nx2h_guest_fault_fn fn)
+{
+	__atomic_store_n(&sim_guest_fault_hook, fn, __ATOMIC_RELEASE);
+}
+
+void nx2h_request_fatal_shutdown(const char *reason)
+{
+	if (!__atomic_exchange_n(&sim_fatal_flag, 1, __ATOMIC_ACQ_REL))
+		snprintf(sim_fatal_reason, sizeof(sim_fatal_reason), "%s", (reason && *reason) ? reason : "fatal error");
+}
+
+int nx2h_fatal_requested(void) { return __atomic_load_n(&sim_fatal_flag, __ATOMIC_ACQUIRE); }
+void nx2h_thread_class(int urgent) { (void)urgent; }   /* Linux shares the CPUs by itself */
+void nx2h_thread_turn(nx2h_thread_t t, int turn) { (void)t; (void)turn; }
+void nx2h_thread_boost(nx2h_thread_t t) { (void)t; }
+void nx2h_thread_settle(void) {}
+/* As on the console: after a fatal error each thread leaves at its next wait. */
+static __thread uint64_t self_token;
+static volatile uint32_t running_threads;
+static void quarantine(void)
+{
+	if (nx2h_fatal_requested() && self_token)
+		nx2h_thread_exit();
+}
+static void wait_ms(int ms) { usleep((useconds_t)ms * 1000); }
+int nx2h_running_threads(void) { return (int)__atomic_load_n(&running_threads, __ATOMIC_ACQUIRE); }
+int nx2h_quiesce_threads(int timeout_ms) { return nx2_wait_workers(timeout_ms, nx2h_running_threads, wait_ms); }
+const char *nx2h_fatal_reason(void) { return sim_fatal_reason[0] ? sim_fatal_reason : "fatal error"; }
+void nx2h_arm_main_recovery(void *jmpbuf_ptr) { (void)jmpbuf_ptr; }
+void nx2h_disarm_main_recovery(void) {}
+
+#if defined(__aarch64__)
+static inline uint64_t sim_raw_gettid(void)
+{
+	register uint64_t x0 __asm__("x0");
+	register uint64_t x8 __asm__("x8") = 178; /* __NR_gettid */
+	__asm__ volatile("svc #0" : "=r"(x0) : "r"(x8) : "memory");
+	return x0;
+}
+#endif
+
 static void on_fault(int sig, siginfo_t *si, void *uc)
 {
-	char d[256];
 #if defined(__aarch64__)
 	ucontext_t *u = uc;
-	snprintf(d, sizeof(d), "signal %d at %p pc=%#llx lr=%#llx sp=%#llx x16=%#llx (on the console the game's process ends here)",
+	struct nx2h_fault_ctx fc = {0};
+	nx2h_guest_fault_fn hook = __atomic_load_n(&sim_guest_fault_hook, __ATOMIC_ACQUIRE);
+	if (hook) {
+		fc.sig = sig;
+		fc.error_desc = 0;
+		fc.esr = 0;
+		fc.pc = (uint64_t)u->uc_mcontext.pc;
+		fc.far = (uint64_t)(uintptr_t)si->si_addr;
+		fc.sp = (uint64_t)u->uc_mcontext.sp;
+		fc.lr = (uint64_t)u->uc_mcontext.regs[30];
+		fc.x0 = (uint64_t)u->uc_mcontext.regs[0];
+		fc.x16 = (uint64_t)u->uc_mcontext.regs[16];
+		fc.host_key = sim_raw_gettid();
+		uint64_t host_sp = 0, host_tp = 0;
+		void (*recover_fn)(void *) = NULL;
+		void *recover_arg = NULL;
+		nx2h_fault_tramp_fn tramp = NULL;
+		if (hook(&fc, &host_sp, &host_tp, &recover_fn, &recover_arg, &tramp)) {
+			u->uc_mcontext.regs[0] = host_sp;
+			u->uc_mcontext.regs[1] = host_tp;
+			u->uc_mcontext.regs[2] = (uint64_t)(uintptr_t)recover_fn;
+			u->uc_mcontext.regs[3] = (uint64_t)(uintptr_t)recover_arg;
+			u->uc_mcontext.sp = host_sp;
+			u->uc_mcontext.pc = (uint64_t)(uintptr_t)tramp;
+			return;
+		}
+	}
+	char d[640], trace[384];
+	nx2h_trace_format(trace, sizeof(trace), &fc.trace);
+	snprintf(d, sizeof(d), "signal %d at %p pc=%#llx lr=%#llx sp=%#llx x16=%#llx (non-guest fault) %s",
 		 sig, si->si_addr, (unsigned long long)u->uc_mcontext.pc, (unsigned long long)u->uc_mcontext.regs[30],
-		 (unsigned long long)u->uc_mcontext.sp, (unsigned long long)u->uc_mcontext.regs[16]);
+		 (unsigned long long)u->uc_mcontext.sp, (unsigned long long)u->uc_mcontext.regs[16], trace);
 #else
-	snprintf(d, sizeof(d), "signal %d at %p (on the console the game's process ends here)", sig, si->si_addr);
+	(void)uc;
+	char d[256];
+	snprintf(d, sizeof(d), "signal %d at %p (non-guest fault)", sig, si->si_addr);
 #endif
 	nx2diag_crash("fault", d);
 	_exit(128 + sig);
@@ -268,39 +392,50 @@ static void dirs_init(void)
 	const char *root = getenv("NX2SIM_SD");
 	if (!root)
 		root = "./sd";
-	snprintf(S.app_dir, sizeof(S.app_dir), "%s/switch/NX2Linux", root);
-	snprintf(S.diag_dir, sizeof(S.diag_dir), "%s/NX2Diagnostics/NX2Linux", root);
-	snprintf(S.exch_dir, sizeof(S.exch_dir), "%s/NX2Linux", root);
+	snprintf(S.app_dir, sizeof(S.app_dir), "%s/switch/NX2PC", root);
+	snprintf(S.diag_dir, sizeof(S.diag_dir), "%s/NX2Diagnostics/NX2PC", root);
+	snprintf(S.exch_dir, sizeof(S.exch_dir), "%s/NX2PC", root);
 }
 
 int nx2h_init(void)
 {
 	const char *pn = getenv("NX2SIM_PROFILE");
+	if (pn && !strcmp(pn, "generic"))
+		pn = "stress";   /* old functional-test spelling */
 	S.p = &profiles[1];
 	for (size_t i = 0; pn && i < sizeof(profiles) / sizeof(profiles[0]); i++)
 		if (!strcmp(pn, profiles[i].name))
 			S.p = &profiles[i];
 	dirs_init();
+	uint64_t mem = (S.p->mem_total - S.p->mem_used_by_game - S.p->nro_reserve) / MiB;
+	uint64_t start = S.p->sysres_used_at_start / KiB;
+	if (nx2sim_parameter("NX2SIM_MEM_MB", mem, &mem) ||
+	    nx2sim_parameter("NX2SIM_SYSRES_START", S.p->sysres_total / KiB, &start))
+		return NX2H_EINVAL;
+	S.st.mem_free = S.mem_budget = mem * MiB;
+	S.st.sysres_used = S.st.sysres_peak = start * KiB;
 
 	/* Both windows 1 GiB aligned, so the page-table model's slots line up
 	 * with the windows (as the kernel's tables line up with addresses). */
 	const uint64_t G = 1ULL << 30;
 	void *d = mmap(NULL, DATA_WINDOW + G, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-	void *im = mmap(NULL, IMAGE_WINDOW + G, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-	if (d == MAP_FAILED || im == MAP_FAILED)
+	if (d == MAP_FAILED)
 		return NX2H_ENOSPACE;
 	S.data_base = ((uint64_t)d + G - 1) & ~(G - 1);
-	S.image_base = ((uint64_t)im + G - 1) & ~(G - 1);
+	/* NX2SIM_HUGE_PARTS=0: a console without room for more than the window */
+	uint64_t parts = IMAGE_PARTS - 1;
+	if (nx2sim_parameter("NX2SIM_HUGE_PARTS", IMAGE_PARTS - 1, &parts))
+		return NX2H_EINVAL;
+	for (uint64_t k = 0; k <= parts; k++) {
+		void *im = mmap(NULL, IMAGE_WINDOW + G, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+		if (im == MAP_FAILED)
+			return NX2H_ENOSPACE;
+		S.image_base[k] = ((uint64_t)im + G - 1) & ~(G - 1);
+	}
 	S.l3_ref = calloc(l3_slots(), sizeof(uint16_t));
-	S.l2_ref = calloc(((DATA_WINDOW + IMAGE_WINDOW) >> 30) + 1, sizeof(uint16_t));
+	S.l2_ref = calloc((ALL_WINDOWS >> 30) + 1, sizeof(uint16_t));
 	if (!S.l3_ref || !S.l2_ref)
 		return NX2H_ENOMEM;
-
-	S.mem_budget = S.p->mem_total - S.p->mem_used_by_game - S.p->nro_reserve;
-	S.st.mem_free = S.mem_budget;
-	S.st.sysres_used = S.st.sysres_peak = S.p->sysres_used_at_start;
-	if (getenv("NX2SIM_SYSRES_START"))
-		S.st.sysres_used = S.st.sysres_peak = strtoull(getenv("NX2SIM_SYSRES_START"), NULL, 10) * KiB;
 
 	struct nx2h_info *i = &S.info;
 	snprintf(i->platform, sizeof(i->platform), "sim");
@@ -312,8 +447,12 @@ int nx2h_init(void)
 	i->sysres_total = S.p->sysres_total;
 	i->data_lo = S.data_base;
 	i->data_hi = S.data_base + DATA_WINDOW;
-	i->image_lo = S.image_base;
-	i->image_hi = S.image_base + IMAGE_WINDOW;
+	i->image_lo = S.image_base[0];
+	i->image_hi = S.image_base[0] + IMAGE_WINDOW;
+	for (uint64_t k = 0; k < parts; k++) {
+		i->huge_lo[k] = S.image_base[k + 1];
+		i->huge_hi[k] = S.image_base[k + 1] + IMAGE_WINDOW;
+	}
 	i->max_image_maps = MAX_IMAGE_MAPS;
 	i->thread_limit = S.p->thread_limit;
 	/* Conservative Cortex-A78C set, identical to the console backend:
@@ -331,6 +470,7 @@ int nx2h_init(void)
 	sigaction(SIGSEGV, &sa, NULL);
 	sigaction(SIGBUS, &sa, NULL);
 	sigaction(SIGILL, &sa, NULL);
+	sigaction(SIGTRAP, &sa, NULL);
 	parse_faults();
 	return 0;
 }
@@ -376,17 +516,117 @@ static int in_data(uint64_t a, uint64_t len)
 	return a >= S.data_base && len <= DATA_WINDOW && a - S.data_base <= DATA_WINDOW - len;
 }
 
-/* Simple first-fit cursor; the runtime keeps its own VMA tree and passes
- * addresses for nearly everything. */
-static uint64_t data_cursor;
+/* Coalescing free-list over [S.data_base, S.data_base + DATA_WINDOW) used ONLY
+ * when a caller passes *addr = 0 (NX2SIM_DATA=anywhere, modeling Horizon's
+ * reusable memalign heap). When the runtime supplies explicit addresses from
+ * rt/mm/va.c (*addr != 0), sim.c does not touch this table at all. */
+#define MAX_DATA_HOLES 16384
+struct data_hole { uint64_t lo, hi; };
+static struct data_hole data_holes[MAX_DATA_HOLES];
+static size_t data_nholes;
+static int data_holes_inited;
+static struct nx2h_hold *holds;
+
+static void data_holes_init_once(void)
+{
+	if (data_holes_inited || !S.data_base)
+		return;
+	data_holes[0].lo = S.data_base;
+	data_holes[0].hi = S.data_base + DATA_WINDOW;
+	data_nholes = 1;
+	data_holes_inited = 1;
+}
+
+static void data_hole_free(uint64_t lo, uint64_t len)
+{
+	if (!data_holes_inited)
+		return;
+	uint64_t hi = lo + len;
+	size_t i = 0;
+	while (i < data_nholes && data_holes[i].hi < lo)
+		i++;
+	size_t j = i;
+	while (j < data_nholes && data_holes[j].lo <= hi) {
+		if (data_holes[j].lo < lo) lo = data_holes[j].lo;
+		if (data_holes[j].hi > hi) hi = data_holes[j].hi;
+		j++;
+	}
+	if (j > i) {
+		data_holes[i].lo = lo;
+		data_holes[i].hi = hi;
+		if (j > i + 1) {
+			memmove(&data_holes[i + 1], &data_holes[j], (data_nholes - j) * sizeof(*data_holes));
+			data_nholes -= (j - i - 1);
+		}
+		return;
+	}
+	if (data_nholes < MAX_DATA_HOLES) {
+		memmove(&data_holes[i + 1], &data_holes[i], (data_nholes - i) * sizeof(*data_holes));
+		data_holes[i].lo = lo;
+		data_holes[i].hi = hi;
+		data_nholes++;
+	}
+}
+
+static void data_hole_remove(uint64_t lo, uint64_t len)
+{
+	if (!data_holes_inited)
+		return;
+	uint64_t hi = lo + len;
+	for (size_t i = 0; i < data_nholes; i++) {
+		if (data_holes[i].hi <= lo)
+			continue;
+		if (data_holes[i].lo >= hi)
+			break;
+		uint64_t hlo = data_holes[i].lo, hhi = data_holes[i].hi;
+		if (lo <= hlo && hi >= hhi) {
+			memmove(&data_holes[i], &data_holes[i + 1], (data_nholes - i - 1) * sizeof(*data_holes));
+			data_nholes--;
+			i--;
+		} else if (lo <= hlo) {
+			data_holes[i].lo = hi;
+		} else if (hi >= hhi) {
+			data_holes[i].hi = lo;
+		} else {
+			data_holes[i].hi = lo;
+			if (data_nholes < MAX_DATA_HOLES) {
+				memmove(&data_holes[i + 2], &data_holes[i + 1],
+					(data_nholes - i - 1) * sizeof(*data_holes));
+				data_holes[i + 1].lo = hi;
+				data_holes[i + 1].hi = hhi;
+				data_nholes++;
+			}
+			break;
+		}
+	}
+}
+
+static uint64_t data_hole_alloc(uint64_t len, uint64_t align, int pid)
+{
+	data_holes_init_once();
+	for (size_t i = 0; i < data_nholes; i++) {
+		uint64_t a = nx2_place(holds, pid, data_holes[i].lo, data_holes[i].hi, len, align, 0);
+		if (a) {
+			data_hole_remove(a, len);
+			return a;
+		}
+	}
+	return 0;
+}
 
 int nx2h_data_map(uint64_t *addr, uint64_t len)
+{
+	return nx2h_data_map_private(addr, len, 0);
+}
+
+int nx2h_data_map_private(uint64_t *addr, uint64_t len, int pid)
 {
 	if (!len || len % NX2H_PAGE)
 		return NX2H_EINVAL;
 	pthread_mutex_lock(&S.lock);
 	int rc = 0;
 	uint64_t a = *addr;
+	int picked = 0;
 	if (inject(&S.f_data)) {
 		rc = NX2H_ENOMEM;
 		S.st.failures_enomem++;
@@ -394,31 +634,42 @@ int nx2h_data_map(uint64_t *addr, uint64_t len)
 	}
 	if (!a) {
 		uint64_t align = len >= (2ULL << 20) ? (2ULL << 20) : NX2H_PAGE;
-		a = (S.data_base + data_cursor + align - 1) & ~(align - 1);
-		if (!in_data(a, len)) {
+		a = data_hole_alloc(len, align, pid);
+		if (!a || !in_data(a, len)) {
 			rc = NX2H_ENOSPACE;
 			goto out;
 		}
-		/* probe that it is free (PROT_NONE reservation) via mincore is not
-		 * reliable under qemu; the runtime passes addresses, and the cursor
-		 * only moves forward here. */
-		data_cursor = a + len - S.data_base;
+		picked = 1;
 	} else if (!in_data(a, len) || a % NX2H_PAGE) {
 		rc = NX2H_EINVAL;
 		goto out;
+	} else if (data_holes_inited) {
+		size_t i = 0;
+		while (i < data_nholes && a >= data_holes[i].hi)
+			i++;
+		if (i == data_nholes || a < data_holes[i].lo || len > data_holes[i].hi - a) {
+			rc = NX2H_ENOSPACE;
+			goto out;
+		}
+		data_hole_remove(a, len);
+		picked = 1;
 	}
 	int large = !(a & ((2ULL << 20) - 1)) && !(len & ((2ULL << 20) - 1));
 	int64_t cost = table_delta(a, len, +1, large, 0) + (int64_t)COST_BLOCK;
-	if ((rc = mem_charge((int64_t)len)))
+	if ((rc = mem_charge((int64_t)len))) {
+		if (picked) data_hole_free(a, len);
 		goto out;
+	}
 	if ((rc = sysres_charge(cost))) {
 		mem_charge(-(int64_t)len);
+		if (picked) data_hole_free(a, len);
 		goto out;
 	}
 	if (mmap((void *)a, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) ==
 	    MAP_FAILED) {
 		sysres_charge(-cost);
 		mem_charge(-(int64_t)len);
+		if (picked) data_hole_free(a, len);
 		rc = NX2H_ENOMEM;
 		goto out;
 	}
@@ -450,7 +701,7 @@ int nx2h_data_protect(uint64_t addr, uint64_t len, int prot)
 	return rc;
 }
 
-int nx2h_data_unmap(uint64_t addr, uint64_t len)
+static int data_release(uint64_t addr, uint64_t len, struct nx2h_hold *h, int pid)
 {
 	if (!in_data(addr, len) || addr % NX2H_PAGE || len % NX2H_PAGE)
 		return NX2H_EINVAL;
@@ -465,8 +716,30 @@ int nx2h_data_unmap(uint64_t addr, uint64_t len)
 	sysres_charge(cost);
 	mem_charge(-(int64_t)len);
 	S.st.data_bytes -= len;
+	if (h) {
+		*h = (struct nx2h_hold){addr, len, pid, holds};
+		holds = h;
+	}
+	data_hole_free(addr, len);
 	pthread_mutex_unlock(&S.lock);
 	return 0;
+}
+
+int nx2h_data_unmap(uint64_t addr, uint64_t len)
+{
+	return data_release(addr, len, NULL, 0);
+}
+
+int nx2h_data_discard(struct nx2h_hold *h, uint64_t addr, uint64_t len, int pid)
+{
+	return data_release(addr, len, h, pid);
+}
+
+void nx2h_data_forget(struct nx2h_hold *h)
+{
+	pthread_mutex_lock(&S.lock);
+	nx2_hold_remove(&holds, h);
+	pthread_mutex_unlock(&S.lock);
 }
 
 /* ---------- images ---------- */
@@ -497,30 +770,37 @@ void nx2h_stage_free(void *p, uint64_t len)
 	pthread_mutex_unlock(&S.lock);
 }
 
-static uint64_t image_cursor;
+/* Keep only live images, ordered by address under S.lock. Insertion and
+ * removal move a suffix, usually empty for sequential loads and RELRO. */
+static int image_index(uint64_t dst)
+{
+	int lo = 0, hi = S.st.image_maps;
+	while (lo < hi) {
+		int mid = lo + (hi - lo) / 2;
+		if (images[mid].dst < dst)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
 
 int nx2h_image_find(uint64_t len, uint64_t *addr)
 {
+	if (!len || len > IMAGE_WINDOW)
+		return NX2H_ENOSPACE;
 	pthread_mutex_lock(&S.lock);
-	/* first fit over the recorded images, sorted by address on the fly */
-	uint64_t a = S.image_base + NX2H_PAGE * 16;
-	int moved = 1;
-	while (moved) {
-		moved = 0;
-		for (int i = 0; i < MAX_IMAGE_MAPS; i++) {
-			if (!images[i].used)
-				continue;
-			uint64_t s = images[i].dst, e = s + images[i].len + NX2H_PAGE; /* one page gap */
-			if (a < e && a + len > s) {
-				a = (e + 0xffff) & ~0xffffULL;   /* 64 KiB alignment like the loader */
-				moved = 1;
-			}
-		}
+	uint64_t a = S.image_base[0] + NX2H_PAGE * 16;
+	for (int i = 0; i < S.st.image_maps; i++) {
+		if (a + len <= images[i].dst)
+			break;
+		uint64_t end = images[i].dst + images[i].len + NX2H_PAGE;
+		if (end > a)
+			a = (end + 0xffff) & ~0xffffULL;
 	}
-	int rc = a + len <= S.image_base + IMAGE_WINDOW ? 0 : NX2H_ENOSPACE;
+	int rc = a + len <= S.image_base[0] + IMAGE_WINDOW ? 0 : NX2H_ENOSPACE;
 	if (!rc)
 		*addr = a;
-	(void)image_cursor;
 	pthread_mutex_unlock(&S.lock);
 	return rc;
 }
@@ -529,12 +809,12 @@ int nx2h_image_map(uint64_t dst, void *stage, uint64_t len, const struct nx2h_ra
 {
 	if (!len || len % NX2H_PAGE || dst % NX2H_PAGE || (uint64_t)stage % NX2H_PAGE)
 		return NX2H_EINVAL;
-	if (dst < S.image_base || dst + len > S.image_base + IMAGE_WINDOW)
+	if (image_part(dst, len) < 0)
 		return NX2H_EINVAL;
 	uint64_t prev_end = 0;
 	for (int i = 0; i < count; i++) {
 		if (r[i].offset % NX2H_PAGE || r[i].size % NX2H_PAGE || r[i].offset < prev_end ||
-		    r[i].offset + r[i].size > len)
+		    r[i].offset > len || r[i].size > len - r[i].offset)
 			return NX2H_EINVAL;
 		if ((r[i].prot & NX2H_PROT_W) && (r[i].prot & NX2H_PROT_X))
 			return NX2H_EINVAL;   /* RO never maps a page RWX */
@@ -542,22 +822,28 @@ int nx2h_image_map(uint64_t dst, void *stage, uint64_t len, const struct nx2h_ra
 	}
 	pthread_mutex_lock(&S.lock);
 	int rc = 0, slot = -1;
+	if (inject(&S.f_crash)) {
+		pthread_mutex_unlock(&S.lock);
+		nx2diag_crash("injected crash", "NX2SIM_FAULTS at image map");
+		_exit(128 + SIGSEGV);
+	}
 	if (inject(&S.f_image)) {
 		rc = NX2H_EMAPS;
 		goto out;
 	}
-	for (int i = 0; i < MAX_IMAGE_MAPS; i++)
-		if (!images[i].used) {
-			slot = i;
-			break;
-		}
-	if (slot < 0) {
+	if (S.st.image_maps == MAX_IMAGE_MAPS) {
 		rc = NX2H_EMAPS;
+		goto out;
+	}
+	slot = image_index(dst);
+	if ((slot && images[slot - 1].dst + images[slot - 1].len > dst) ||
+	    (slot < S.st.image_maps && dst + len > images[slot].dst)) {
+		rc = NX2H_EINVAL; /* MAP_FIXED must not discard a live image */
 		goto out;
 	}
 	/* blocks: one per range plus the uncovered runs, plus the source's
 	 * state change */
-	int64_t blocks = (int64_t)COST_BLOCK * (2 * count + 2);
+	int64_t blocks = (int64_t)COST_BLOCK * (2 * count + 2) + COST_STAGING;
 	int64_t cost = table_delta(dst, len, +1, 0, 0) + blocks;
 	if ((rc = sysres_charge_kept(cost, sysres_reserve())))
 		goto out;
@@ -584,7 +870,8 @@ int nx2h_image_map(uint64_t dst, void *stage, uint64_t len, const struct nx2h_ra
 	}
 	__builtin___clear_cache((char *)dst, (char *)dst + len);
 	table_delta(dst, len, +1, 0, 1);
-	images[slot] = (struct image_rec){ dst, len, stage, blocks, 1 };
+	memmove(images + slot + 1, images + slot, (S.st.image_maps - slot) * sizeof(*images));
+	images[slot] = (struct image_rec){ dst, len, stage, blocks };
 	if (++S.st.image_maps > S.st.image_maps_peak)
 		S.st.image_maps_peak = S.st.image_maps;
 out:
@@ -596,19 +883,17 @@ int nx2h_image_unmap(uint64_t dst, void *stage, uint64_t len)
 {
 	pthread_mutex_lock(&S.lock);
 	int rc = NX2H_EINVAL;
-	for (int i = 0; i < MAX_IMAGE_MAPS; i++) {
-		if (!images[i].used || images[i].dst != dst || images[i].len != len || images[i].stage != stage)
-			continue;
+	int i = image_index(dst);
+	if (i < S.st.image_maps && images[i].dst == dst && images[i].len == len && images[i].stage == stage) {
 		/* contents go back to the staging pages */
 		mprotect((void *)dst, len, PROT_READ);
 		mprotect(stage, len, PROT_READ | PROT_WRITE);
 		memcpy(stage, (void *)dst, len);
 		mmap((void *)dst, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1, 0);
 		sysres_charge(table_delta(dst, len, -1, 0, 1) - images[i].blocks);
-		images[i].used = 0;
 		S.st.image_maps--;
+		memmove(images + i, images + i + 1, (S.st.image_maps - i) * sizeof(*images));
 		rc = 0;
-		break;
 	}
 	pthread_mutex_unlock(&S.lock);
 	return rc;
@@ -618,9 +903,10 @@ int nx2h_image_write(uint64_t dst, const void *bytes, uint64_t len)
 {
 	pthread_mutex_lock(&S.lock);
 	int rc = NX2H_EINVAL;
-	for (int i = 0; i < MAX_IMAGE_MAPS; i++) {
-		if (!images[i].used || dst < images[i].dst || dst + len > images[i].dst + images[i].len)
-			continue;
+	int i = image_index(dst);
+	if (i == S.st.image_maps || images[i].dst != dst)
+		i--;
+	if (i >= 0 && len && len <= images[i].len && dst - images[i].dst <= images[i].len - len) {
 		uint64_t pg = dst & ~(NX2H_PAGE - 1), pe = (dst + len + NX2H_PAGE - 1) & ~(NX2H_PAGE - 1);
 		/* RO writes through its own alias; emulate by a short RW window
 		 * (other threads must not run this code meanwhile: same rule as RO) */
@@ -629,7 +915,6 @@ int nx2h_image_write(uint64_t dst, const void *bytes, uint64_t len)
 		mprotect((void *)pg, pe - pg, PROT_READ | PROT_EXEC);
 		__builtin___clear_cache((char *)dst, (char *)dst + len);
 		rc = 0;
-		break;
 	}
 	pthread_mutex_unlock(&S.lock);
 	return rc;
@@ -647,7 +932,9 @@ static void *thread_tramp(void *p)
 {
 	struct tstart t = *(struct tstart *)p;
 	free(p);
+	self_token = 1;
 	t.fn(t.arg);
+	nx2_worker_leave(&self_token, &running_threads);
 	return NULL;
 }
 
@@ -677,7 +964,9 @@ int nx2h_thread_create(nx2h_thread_t *out, void (*fn)(void *), void *arg, void *
 	else
 		pthread_attr_setstacksize(&a, size);
 	pthread_t pt;
+	__atomic_fetch_add(&running_threads, 1, __ATOMIC_ACQ_REL);
 	if (pthread_create(&pt, &a, thread_tramp, t)) {
+		__atomic_fetch_sub(&running_threads, 1, __ATOMIC_ACQ_REL);
 		free(t);
 		pthread_attr_destroy(&a);
 		pthread_mutex_lock(&S.lock);
@@ -705,6 +994,7 @@ int nx2h_thread_create(nx2h_thread_t *out, void (*fn)(void *), void *arg, void *
 
 void nx2h_thread_exit(void)
 {
+	nx2_worker_leave(&self_token, &running_threads);
 	pthread_exit(NULL);
 }
 
@@ -757,25 +1047,46 @@ uint64_t nx2h_thread_cpu_ns(nx2h_thread_t t)
 	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
-void nx2h_yield(void) { sched_yield(); }
+int nx2h_threads_cpu(struct nx2h_thread_cpu *out, int max)
+{
+	(void)out; (void)max;
+	return 0;   /* use top on the machine that runs the sandbox */
+}
+
+void nx2h_vsync_wait(void)
+{
+	static uint64_t next;
+	uint64_t now = nx2h_monotonic_ns();
+	next = next + 16666667 > now ? next + 16666667 : now + 16666667;
+	nx2h_sleep_ns(next - now);
+}
+void nx2h_vsync_close(void) {}
+
+void nx2h_yield(void)
+{
+	quarantine();
+	sched_yield();
+}
 
 void nx2h_sleep_ns(uint64_t ns)
 {
 	struct timespec ts = { (time_t)(ns / 1000000000ULL), (long)(ns % 1000000000ULL) };
+	quarantine();
 	while (nanosleep(&ts, &ts) < 0 && errno == EINTR)
 		;
+	quarantine();
 }
 
 int nx2h_wait_on_address(volatile uint32_t *addr, uint32_t expected, int64_t timeout_ns)
 {
-	struct timespec ts, *tp = NULL;
-	if (timeout_ns >= 0) {
-		ts.tv_sec = timeout_ns / 1000000000LL;
-		ts.tv_nsec = timeout_ns % 1000000000LL;
-		tp = &ts;
-	}
-	long r = syscall(SYS_futex, addr, FUTEX_WAIT_PRIVATE, expected, tp, NULL, 0);
-	if (r < 0 && errno == ETIMEDOUT)
+	/* endless waits return now and then, as on the console */
+	int64_t slice = nx2_wait_slice(timeout_ns);
+	struct timespec ts = { slice / 1000000000LL, slice % 1000000000LL };
+	quarantine();
+	long r = syscall(SYS_futex, addr, FUTEX_WAIT_PRIVATE, expected, &ts, NULL, 0);
+	int timed_out = r < 0 && errno == ETIMEDOUT;
+	quarantine();
+	if (timed_out && timeout_ns >= 0)
 		return NX2H_ETIMEDOUT;
 	return 0;
 }
@@ -812,6 +1123,24 @@ int64_t nx2h_wall_ns(void)
 	struct timespec t;
 	clock_gettime(CLOCK_REALTIME, &t);
 	return (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+int nx2h_timezone_name(char *buf, size_t size)
+{
+	if (!buf || size < 4)
+		return -1;
+	char link[256];
+	ssize_t n = readlink("/etc/localtime", link, sizeof(link) - 1);
+	if (n > 0) {
+		link[n] = 0;
+		const char *p = strstr(link, "zoneinfo/");
+		if (p && p[9]) {
+			snprintf(buf, size, "%s", p + 9);
+			return 0;
+		}
+	}
+	snprintf(buf, size, "UTC");
+	return 0;
 }
 
 /* ---- network: the PC's sockets; its resolver from /etc/resolv.conf ---- */
@@ -854,6 +1183,35 @@ void nx2h_random(void *buf, size_t len)
 }
 
 const char *nx2h_app_dir(void) { return S.app_dir; }
+
+/* NX2SIM_SD_MB=<size>[, NX2SIM_SD_OTHER_MB=<other files on it>]: a card of
+ * that size with the Linux disk on it. Else the file system of NX2SIM_SD. */
+int nx2h_card_space(uint64_t *total, uint64_t *avail)
+{
+	uint64_t size = 0, used = 0;
+	struct statvfs v;
+	if (nx2sim_parameter("NX2SIM_SD_MB", 1ULL << 22, &size) || nx2sim_parameter("NX2SIM_SD_OTHER_MB", 1ULL << 22, &used))
+		return NX2H_EINVAL;
+	if (!size) {
+		if (statvfs(S.app_dir, &v))
+			return NX2H_EINVAL;
+		*total = (uint64_t)v.f_blocks * v.f_frsize;
+		*avail = (uint64_t)v.f_bavail * v.f_frsize;
+		return 0;
+	}
+	used <<= 20;
+	for (int i = 0; i < 1000; i++) {
+		char p[600];
+		struct stat sb;
+		snprintf(p, sizeof(p), "%s/disk/root.%03d", S.app_dir, i);
+		if (stat(p, &sb))
+			break;
+		used += (uint64_t)sb.st_size;
+	}
+	*total = size << 20;
+	*avail = *total > used ? *total - used : 0;
+	return 0;
+}
 const char *nx2h_diag_dir(void) { return S.diag_dir; }
 const char *nx2h_exchange_dir(void) { return S.exch_dir; }
 

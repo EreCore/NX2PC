@@ -1,0 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+@-moz-document url("chrome://browser/content/browser.xhtml") {
+  notification-message[value="sandbox-content-disabled"] {
+    display: none !important;
+  }
+}

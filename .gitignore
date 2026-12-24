@@ -1,11 +1,9 @@
-/build*
-/toolchain
+/build*/
+/toolchain/
 /dist/
-/rootfs
+/rootfs/
 /cache/
 __pycache__/
 *.part
 /sandbox/
 logs/elf/
-/logs/
-/build-lkl

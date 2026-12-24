@@ -1,4 +1,4 @@
-# NX2Linux: no automatic screen lock (the console's root account has no
+# NX2PC: no automatic screen lock (the console's root account has no
 # password, the lock screen would keep the user out); System Settings >
 # Screen Locking can turn it on.
 [Daemon]

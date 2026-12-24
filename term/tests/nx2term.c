@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * nx2term - sandbox test of the interactive terminal: boots the kernel from
- * the root disk as NX2Linux.nro does, starts a login bash on a pty
+ * the root disk as NX2PC.nro does, starts a login bash on a pty
  * (term/session.c) and drives it like a user through the terminal emulator
  * (term/vt.c): typing, Tab completion, history, pipes, scripts, ^C/^Z, job
  * control, colours, UTF-8, full-screen programs, exit and history saved.
@@ -19,6 +19,7 @@
 #include "nx2diag.h"
 #include "nx2kernel.h"
 #include "nx2blk.h"
+#include "tests/metrics.h"
 #include "font.h"
 #include "render.h"
 #include "session.h"
@@ -100,7 +101,7 @@ static int wait_for(const char *s, int ms)
 static void check(const char *name, int ok)
 {
 	checks++;
-	printf("%s %s\n", ok ? "OK    " : "FAILED", name);
+	printf("%s %s\n", ok ? "OK    " : "ERROR", name);
 	fflush(stdout);
 	if (!ok) {
 		failures++;
@@ -163,7 +164,7 @@ int main(int argc, char **argv)
 	if (nx2h_init())
 		return 1;
 	const struct nx2h_info *hi = nx2h_info();
-	struct nx2diag_options o = { .directory = nx2h_diag_dir(), .app = "NX2Linux", .version = NX2_VERSION,
+	struct nx2diag_options o = { .directory = nx2h_diag_dir(), .app = "NX2PC", .version = NX2_VERSION,
 				     .build_id = NX2_BUILD_ID, .host_title = hi->host_title,
 				     .echo_stderr = getenv("NX2_ECHO") != NULL, .min_level = 0 };
 	nx2diag_open(&o, NULL);
@@ -173,12 +174,11 @@ int main(int argc, char **argv)
 	struct nx2_blk *b = nx2_blk_open(disk, 0);
 	if (!b)
 		return 1;
-	int id = nx2_blk_add(b);
-	must(id, "disk add");
+	must(nx2_blk_add(b), "disk add");
 	uint64_t kmem = !strcmp(hi->profile, "civ7") ? (128ULL << 20) : (256ULL << 20);
 	must(nx2k_start(kmem, NULL), "kernel start");
 	char mnt[64];
-	must(nx2k_mount_root(id, mnt, sizeof(mnt)), "mount root");
+	must(nx2k_mount_root(mnt, sizeof(mnt)), "mount root");
 	must(lkl_sys_chroot(mnt), "chroot");
 	must(lkl_sys_chdir("/"), "chdir");
 	must(lkl_sys_mount("proc", "/proc", "proc", 0, NULL), "mount /proc");
@@ -199,17 +199,17 @@ int main(int argc, char **argv)
 	int net = getenv("NX2TERM_NET") != NULL;
 	if (net) {
 		int nr = nx2k_net_start();
-		check("network device (virtio-net + NAT) set up", nr == 0);
+		check("Network device configured (virtio-net + NAT)", nr == 0);
 		nx2k_net_guest_config();
 		int64_t off = 0;
-		check("clock synchronisation (SNTP)", nx2k_time_sync("pool.ntp.org", &off) == 0 || nx2k_time_sync("time.cloudflare.com", &off) == 0);
-		printf("       host clock offset: %.3f s\n", off / 1e9);
+		check("Time synchronization (SNTP)", nx2k_time_sync("pool.ntp.org", &off) == 0 || nx2k_time_sync("time.cloudflare.com", &off) == 0);
+		printf("       Host clock offset: %.3f s\n", off / 1e9);
 	}
 
 	if (nx2vt_init(&vt, COLS, ROWS, 1000))
 		return 1;
 	nx2vt_set_reply(&vt, reply, NULL);
-	check("login shell started on /dev/pts", start_shell() == 0);
+	check("Login shell started on /dev/pts", start_shell() == 0);
 	prompt_wait();
 	if (getenv("NX2TERM_DEBUG")) {
 		type("stty size\r");
@@ -220,43 +220,43 @@ int main(int argc, char **argv)
 		dump();
 		return 2;
 	}
-	check("prompt appears", screen_has("]#"));
-	check("host name in the prompt", screen_has("@nx2linux"));
+	check("Prompt displayed", screen_has("]#"));
+	check("Hostname in prompt", screen_has("@nx2pc"));
 	if (getenv("NX2TERM_NET_ONLY"))
 		goto netpart;
-	check("window size (stty size)", run("stty size", "32 106", 10000));
-	check("pipeline", run("echo hello | tr a-z A-Z", "HELLO", 10000));
+	check("Window size (stty size)", run("stty size", "32 106", 10000));
+	check("Pipe", run("echo hello | tr a-z A-Z", "HELLO", 10000));
 	/* Tab completion: "ech<Tab>" must become "echo " */
 	type("ech\t");
 	pump_ms(1500);
 	type("tab-ok\r");
 	pump_ms(1500);
-	check("tab completion", screen_has("echo tab-ok") && line_is("tab-ok"));
+	check("Tab completion", screen_has("echo tab-ok") && line_is("tab-ok"));
 	/* history: Up brings the last line back */
 	type("\x1b[A");
 	pump_ms(1000);
 	char line[COLS * 4 + 1];
 	nx2vt_row_text(&vt, vt.c.y, line, sizeof(line));
-	check("history with arrow up", strstr(line, "echo tab-ok") != NULL);
+	check("History via Up arrow", strstr(line, "echo tab-ok") != NULL);
 	type("\x15");   /* ^U: clear the line */
-	check("redirection", run("seq 1 5 > /tmp/z; echo lines-$(wc -l < /tmp/z) sum-$(paste -sd+ /tmp/z | bash -c 'read l; echo $((l))')", "lines-5 sum-15", 10000));
-	check("shell script with an argument",
-	      run("printf '#!/bin/bash\\necho \"script $1 $#\"\\n' > /tmp/s.sh; chmod +x /tmp/s.sh; /tmp/s.sh runs", "script runs 1", 10000));
+	check("Redirection", run("seq 1 5 > /tmp/z; echo lines-$(wc -l < /tmp/z) sum-$(paste -sd+ /tmp/z | bash -c 'read l; echo $((l))')", "lines-5 sum-15", 10000));
+	check("Shell script with argument",
+	      run("printf '#!/bin/bash\\necho \"Script $1 $#\"\\n' > /tmp/s.sh; chmod +x /tmp/s.sh; /tmp/s.sh runs", "Script runs 1", 10000));
 	type("sleep 100\r");
 	pump_ms(1500);
 	type("\x03");
-	check("Ctrl-C ends the foreground process", run("echo after-sigint $?", "after-sigint 130", 8000));
-	check("background job", run("sleep 50 &", "[1]", 8000));
+	check("Ctrl+C ends the foreground process", run("echo after-sigint $?", "after-sigint 130", 8000));
+	check("Background job", run("sleep 50 &", "[1]", 8000));
 	check("jobs", run("jobs", "Running", 8000));
 	check("kill %1", run("kill %1; wait; echo job-$((1+1))", "job-2", 8000));
 	type("sleep 60\r");
 	pump_ms(1500);
 	type("\x1a");
-	check("Ctrl-Z stops", wait_for("Stopped", 8000));
+	check("Ctrl+Z suspends the process", wait_for("Stopped", 8000));
 	type("fg\r");
 	pump_ms(1500);
 	type("\x03");
-	check("fg and Ctrl-C", run("echo fg-$((2+2))", "fg-4", 8000));
+	check("fg and Ctrl+C", run("echo fg-$((2+2))", "fg-4", 8000));
 	run("printf '\\e[31mRED\\e[0m \\e[1;44mBLUE\\e[0m\\n'; echo color-$((3+3))", "color-6", 8000);
 	int red = 0, blue = 0;
 	for (int y = 0; y < ROWS; y++)
@@ -267,13 +267,13 @@ int main(int argc, char **argv)
 			if (c->ch == 'B' && nx2vt_view_cell(&vt, x + 1, y)->ch == 'L' && c->bg == 4 && (c->attr & NX2VT_BOLD))
 				blue = 1;
 		}
-	check("ANSI colours (SGR)", red && blue);
+	check("ANSI colors (SGR)", red && blue);
 	check("UTF-8 (umlauts, €)", run("echo 'äöü ÄÖÜ ß €'; echo u-$((4+4))", "u-8", 8000) && line_is("äöü ÄÖÜ ß €"));
-	check("directory navigation", run("cd /etc && pwd && ls -d pacman.conf && echo nav-$((6+6))", "nav-12", 8000) && line_is("/etc") && line_is("pacman.conf"));
-	check("file handling",
+	check("Directory navigation", run("cd /etc && pwd && ls -d pacman.conf && echo nav-$((6+6))", "nav-12", 8000) && line_is("/etc") && line_is("pacman.conf"));
+	check("File management",
 	      run("mkdir -p /tmp/d && touch /tmp/d/a && mv /tmp/d/a /tmp/d/b && cp /tmp/d/b /tmp/d/c && ls /tmp/d | tr '\\n' ' ' && rm -r /tmp/d && echo; echo file-$((5+5))",
 		  "file-10", 8000) && screen_has("b c"));
-	check("ps shows the session with its TTY", run("ps -o tty=,comm= -p $$", "pts/", 15000));
+	check("ps lists session with TTY", run("ps -o tty=,comm= -p $$", "pts/", 15000));
 	/* full-screen program: alternate screen, cursor addressing */
 	type("top -d 1\r");
 	int topok = wait_for("Tasks:", 30000) && screen_has("PID USER") && screen_has("COMMAND");
@@ -282,11 +282,11 @@ int main(int argc, char **argv)
 		write_ppm(argv[1]);
 	type("q");
 	pump_ms(1500);
-	check("top ended, prompt back", run("echo top-$((9+9))", "top-18", 8000));
+	check("top exited and prompt restored", run("echo top-$((9+9))", "top-18", 8000));
 	/* a program that uses the alternate screen (smcup/rmcup from terminfo) */
-	type("tput smcup; echo ALT-SCREEN-$((5*5)); sleep 2; tput rmcup\r");
-	check("alternate screen (tput smcup)", wait_for("ALT-SCREEN-25", 15000) && vt.alt_active);
-	check("back from the alternate screen", run("echo alt-$((6*6))", "alt-36", 15000) && !vt.alt_active);
+	type("tput smcup; echo IM-ALT-$((5*5)); sleep 2; tput rmcup\r");
+	check("alternate screen (tput smcup)", wait_for("IM-ALT-25", 15000) && vt.alt_active);
+	check("Return from alternate screen", run("echo alt-$((6*6))", "alt-36", 15000) && !vt.alt_active);
 	check("Python", run("python3 -c 'print(6*7, \"py\")'", "42 py", 60000));
 	check("clear", run("clear; echo clear-$((1+2))", "clear-3", 8000) && vt.c.y <= 2);
 netpart:
@@ -300,7 +300,7 @@ netpart:
 		char cmd[64], want[16];
 		snprintf(want, sizeof(want), "year-%s", year);
 		snprintf(cmd, sizeof(cmd), "echo year-$(date -u +%%Y)");
-		check("clock in the guest", run(cmd, want, 8000));
+		check("Guest time", run(cmd, want, 8000));
 		run("clear", "]#", 5000);
 		/* a lock left by an interrupted earlier run (no pacman runs now) */
 		run("rm -f /var/lib/pacman/db.lck; echo lck-$((2+9))", "lck-11", 8000);
@@ -318,7 +318,7 @@ netpart:
 		/* nano: write a file, save (^O Enter), leave (^X) */
 		type("nano /tmp/n.txt\r");
 		int nano_up = wait_for("GNU nano", 30000);
-		check("nano starts (full screen)", nano_up);
+		check("nano starts in full screen", nano_up);
 		if (nano_up) {
 			type("Hello from nano äöü");
 			pump_ms(800);
@@ -332,11 +332,11 @@ netpart:
 		check("nano saved the file", run("cat /tmp/n.txt; echo nano-$((7+7))", "nano-14", 8000) && line_is("Hello from nano äöü"));
 		type("less /etc/pacman.conf\r");
 		int less_up = wait_for("[options]", 15000) && vt.alt_active;
-		check("less shows a file (alternate screen)", less_up);
+		check("less displays file (alternate screen)", less_up);
 		type("q");
 		pump_ms(1000);
-		check("less ended", run("echo less-$((8+8))", "less-16", 8000) && !vt.alt_active);
-		check("pacman -R nano", run("pacman -R --noconfirm nano >/tmp/r.log 2>&1; hash -r; command -v nano || echo removed-$?-$((6+6))", "removed-1-12", 120000));
+		check("less exited", run("echo less-$((8+8))", "less-16", 8000) && !vt.alt_active);
+		check("pacman -R nano", run("pacman -R --noconfirm nano >/tmp/r.log 2>&1; hash -r; command -v nano || echo gone-$?-$((6+6))", "gone-1-12", 120000));
 		run("clear", "]#", 5000);
 	}
 	nx2_session_resize(&ses, 80, 24);
@@ -346,22 +346,22 @@ netpart:
 	int ended = 0;
 	for (int t = 0; t < 15000 && !(ended = nx2_session_poll(&ses)); t += 100)
 		pump_ms(100);
-	check("exit ends the shell (status 0)", ended && ses.status == 0);
+	check("exit terminates shell (status 0)", ended && ses.status == 0);
 	nx2_session_stop(&ses, 1000);
 
 	/* a new login: the history of the first is there */
-	check("second session", start_shell() == 0);
+	check("Second session", start_shell() == 0);
 	prompt_wait();
-	check("history saved (~/.bash_history)", run("grep -qx 'stty size' ~/.bash_history && echo hist-$((1+1))", "hist-2", 8000));
+	check("History saved (~/.bash_history)", run("grep -q 'echo tab-ok' ~/.bash_history && echo hist-$((1+1))", "hist-2", 8000));
 	/* ordered stop with a background job: SIGHUP reaches the job too */
 	run("sleep 1000 & echo bg-$((7+7))", "bg-14", 8000);
 	uint64_t t0 = nx2h_monotonic_ns();
 	nx2_session_stop(&ses, 5000);
-	check("ending by SIGHUP (with a background job)", ses.ended && nx2h_monotonic_ns() - t0 < 6000000000ULL);
+	check("Exit via SIGHUP with background job", ses.ended && nx2h_monotonic_ns() - t0 < 6000000000ULL);
 	/* nothing of the session may still run */
 	char out[256];
 	int st = nx2_guest_exec("echo $(ps -e -o tty= | grep -c pts) $(ps -e -o comm= | grep -c '^sleep$')", out, sizeof(out));
-	check("no process of the session left (pts, sleep)", st == 0 && !strncmp(out, "0 0", 3));
+	check("No session processes left (pts, sleep)", st == 0 && !strncmp(out, "0 0", 3));
 	if (strncmp(out, "0 0", 3))
 		fprintf(stderr, "ps: %s\n", out);
 
@@ -372,9 +372,12 @@ netpart:
 	lkl_sys_umount("/sys", 0);
 	lkl_sys_umount("/proc", 0);
 	long ro = lkl_sys_mount(NULL, "/", NULL, 32 | 1 /* MS_REMOUNT | MS_RDONLY */, NULL);
-	check("root remounted read-only (journal clean)", ro == 0);
+	check("Root remounted read-only (clean journal)", ro == 0);
 	lkl_sys_sync();
+	nx2_image_cache_clear();
 	nx2k_stop();
+	nx2_test_metrics(b, "end");
+	nx2_blk_close(b);
 	printf("%d of %d checks passed\n", checks - failures, checks);
 	nx2diag_close("nx2term");
 	return failures ? 1 : 0;

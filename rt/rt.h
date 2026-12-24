@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * nx2rt - the guest runtime: runs unmodified aarch64 Linux programs natively
- * in the host's address space, their system calls served by NX2Linux (memory,
+ * in the host's address space, their system calls served by NX2PC (memory,
  * threads, processes, signals) and by the LKL kernel (everything else).
  */
 #ifndef NX2RT_H
@@ -24,6 +24,7 @@
 #define NX2F_HOST_TP 312
 #define NX2F_Q 320
 #define NX2F_SIZE 832
+#define NX2T_IN_GUEST 832
 
 struct nx2_frame {
 	uint64_t x[31];
@@ -37,8 +38,15 @@ struct nx2_proc;
 
 struct nx2_thread {
 	struct nx2_frame f;          /* first: the trampoline addresses it */
+	volatile uint32_t in_guest;  /* 1 while executing guest instructions (offset NX2T_IN_GUEST) */
+	volatile uint32_t in_fault_recovery;
+	struct nx2h_trace trace;
+	struct nx2h_fault_ctx fault_ctx;
 	struct nx2_proc *proc;
 	int tid;                     /* the kernel's (LKL) thread id */
+	uint64_t bound_host;         /* nx2h_thread_self while registered, for stalls */
+	uint64_t run_since;          /* when it last got the CPU after a wait (turns.c), ns */
+	uint64_t call_since;         /* when its present system call began, ns */
 	uint64_t host_key;           /* sim: host TID the trampoline looks up */
 	uint64_t clear_child_tid;    /* set_tid_address / CLONE_CHILD_CLEARTID */
 	jmp_buf exit_jb;             /* where the host thread leaves the guest */
@@ -54,7 +62,25 @@ struct nx2_thread {
 	uint64_t syscalls;
 	struct nx2_thread *next_in_proc;
 	char name[16];
+	/* ---- M:N userland thread multiplexer state (rt/proc/mn_pool.c) ---- */
+	void *lkl_task;              /* LKL struct task_struct * bound to this guest thread */
+	void *mn_worker;             /* currently executing struct mn_worker *, or NULL */
+	uint8_t mn_managed;          /* 1: runs on reusable Horizon worker pool */
+	uint8_t pinned_host;         /* 1: must stay on current host thread (GPU/OunceVK TLS) */
+	uint8_t mn_parked;           /* 0=running/ready, 1=futex, 2=sleep */
+	uint8_t mn_resuming;         /* 1: finish parked syscall on resume */
+	uint32_t mn_bitset;          /* FUTEX_WAIT_BITSET mask */
+	uint64_t mn_wake_deadline_ns;/* monotonic deadline in ns, or 0 for infinite */
+	uint64_t mn_rem_ptr;         /* guest struct timespec *rem for nanosleep (0 if none/abstime) */
+	long mn_wake_result;         /* return value for parked syscall on resume */
+	long mn_parked_nr;           /* parked syscall number for signal restart/delivery */
+	long mn_parked_args[6];      /* parked syscall args */
+	struct nx2_thread *mn_next;  /* ready queue or futex bucket intrusive link */
+	struct nx2_thread *mn_sleep_next; /* timed sleep list intrusive link */
 };
+_Static_assert(__builtin_offsetof(struct nx2_thread, in_guest) == NX2T_IN_GUEST, "thread in_guest offset");
+_Static_assert(__builtin_offsetof(struct nx2_thread, trace.gpu_fn) == 840 &&
+	       __builtin_offsetof(struct nx2_thread, trace.gpu_lr) == 848, "tramp.S hostcall offsets");
 
 /* ---- images ---- */
 #define NX2_MAX_RANGES 16
@@ -72,14 +98,21 @@ struct nx2_image {
 	uint64_t file_dev, file_ino;
 	char path[160];
 	struct nx2_image *next;
+	struct nx2_ro_image *shared;
 	int refs;
 	int owns_va;
 	uint64_t pre;                /* bytes of pre-island before the ELF span */
 };
 
 /* reading a file for the loader: LKL file descriptor */
-/* fixed: address of the first segment's page inside a reservation, or 0 */
-int nx2_image_load_fd(int lkl_fd, const char *path, uint64_t fixed, struct nx2_image **out);
+/* ld.so supplies a reservation for MAP_FIXED, including hidden island space. */
+struct nx2_image_request {
+	uint64_t fixed, end, va_lo, va_hi;
+	struct nx2_image *existing; /* mm holds this guest's lock */
+};
+int nx2_image_load_fd(int lkl_fd, const char *path, const struct nx2_image_request *req,
+		      struct nx2_image **out);
+void nx2_image_cache_clear(void);
 void nx2_image_free(struct nx2_image *img);
 /* ld.so's later protection changes inside an image (RELRO). */
 int nx2_image_protect(struct nx2_image *img, uint64_t addr, uint64_t len, int prot);
@@ -113,6 +146,7 @@ struct nx2_proc {
 	void *snapshot;              /* parent: its writable memory, saved */
 	void *released;              /* parent waits on this (struct nx2_sem) */
 	int borrowed_by;             /* owner: how many fork children run in its memory */
+	void *views;                 /* owner: the saved views of its memory (rt/mm/mm.c) */
 	uint64_t restorer[65];       /* sa_restorer per signal (LKL has none) */
 	volatile int exec_pending;
 	/* fork relatives taking turns in one memory (rt/proc/share.c) */
@@ -124,10 +158,14 @@ struct nx2_proc {
 	int ghost;                   /* holds the memory of an owner that exec'd */
 	/* fork in a multi-threaded process: the other threads wait at the
 	 * system call boundary while the child runs in this memory */
-	volatile uint32_t quiesce;
-	struct nx2_thread *quiescer;
+	volatile uint32_t quiesce;   /* 0: open, TID: fork owner, UINT32_MAX: park all */
 	int turn_waiter;             /* a thread waits on tsem (share.c) */
 	int share_off;               /* NX2_NO_SHARE: the old way (parent waits) */
+	uint32_t audio_rate, audio_channels;   /* of its own sound; 0: 48 kHz, stereo */
+	int jit_ok;                  /* W^X JIT slabs enabled (LLVMpipe / NX2_WX_JIT) */
+	int jit_maps;                /* active W^X JIT mappings in IMAGE_WINDOW */
+	int jit_area;                /* may have a JavaScript engine's code range */
+	int urgent;                  /* seen or heard at once: before other programs (nx2h_thread_class) */
 };
 
 /* ---- trampoline / entry (rt/arch/aarch64/tramp_*.S) ---- */
@@ -139,21 +177,36 @@ struct nx2_thread *nx2_dispatch(struct nx2_thread *t);
 /* sim: the host thread's key the trampoline looks up */
 void nx2_thread_register(struct nx2_thread *t);
 void nx2_thread_unregister(struct nx2_thread *t);
+struct nx2_thread *nx2_thread_by_key(uint64_t key);
 uint64_t nx2_host_key(void);
+void nx2_fault_switch_and_recover(uint64_t host_sp, uint64_t host_tp,
+				  void (*fn)(void *), void *arg) __attribute__((noreturn));
+void nx2_guest_fault_recover(void *arg) __attribute__((noreturn));
+void nx2_fault_isolation_init(void);
 
 /* ---- process start ---- */
 int nx2_exec_first(struct nx2_proc *p, struct nx2_thread *t, const char *path,
 		   char *const argv[], char *const envp[]);
 
 /* ---- memory (rt/mm) ---- */
+long nx2_mm_nursery_reserve(struct nx2_proc *p);
+int nx2_mm_gc_commit(struct nx2_proc *p, uint64_t addr, uint64_t len);
 long nx2_mm_mmap(struct nx2_proc *p, uint64_t addr, uint64_t len, int prot, int flags, int fd, uint64_t off);
 long nx2_mm_munmap(struct nx2_proc *p, uint64_t addr, uint64_t len);
 long nx2_mm_msync(struct nx2_proc *p, uint64_t addr, uint64_t len);   /* shared file objects -> file */
+long nx2_mm_shmat(struct nx2_proc *p, int id, uint64_t addr, int flags);
+long nx2_mm_shmdt(struct nx2_proc *p, uint64_t addr);
+long nx2_mm_shmctl(int id, int cmd, void *buf);
+extern int nx2_mm_strays;     /* files whose contents are not with the kernel yet */
+void nx2_mm_forget_strays(void);
+void nx2_mm_settle(int fd);   /* there with those of this one, before the kernel reads it */
 long nx2_mm_mprotect(struct nx2_proc *p, uint64_t addr, uint64_t len, int prot);
 long nx2_mm_brk(struct nx2_proc *p, uint64_t addr);
 long nx2_mm_madvise(struct nx2_proc *p, uint64_t addr, uint64_t len, int advice);
 long nx2_mm_mremap(struct nx2_proc *p, uint64_t old, uint64_t oldlen, uint64_t newlen, int flags, uint64_t newaddr);
 int nx2_mm_init_proc(struct nx2_proc *p);
+/* What this program may do: a JavaScript engine's code range (mm.c). */
+void nx2_mm_set_program(struct nx2_proc *p, const char *path, char *const *envp);
 uint64_t nx2_mm_alloc_data(struct nx2_proc *p, uint64_t len, int kind);
 int nx2_mm_add_image(struct nx2_proc *p, struct nx2_image *img);   /* -ENOMEM: caller frees img */
 
@@ -175,24 +228,73 @@ int nx2_signal_session(int sid, int sig);
 /* Includes exited guest threads whose host thread still releases resources. */
 int nx2_session_pending(int session);
 void nx2_dump_threads(const char *why);
+/* who used the cores during the next ms milliseconds, as text */
+int nx2_cpu_top(int ms, char *out, size_t size);
+/* Fair turns for threads that only compute (proc/turns.c). */
+void nx2_turns_start(void);
+void nx2_turns_stop(void);
+void nx2_turns_after_call(struct nx2_thread *t, uint64_t since);
+int nx2_turns_computes(const struct nx2_thread *t, uint64_t now);
+int nx2_threads_computing(nx2h_thread_t *out, int max);   /* their host threads */
+void nx2_dump_host_counts(const char *why);
 /* memory per process (diagnostics, component mem 3060/3061) */
 void nx2_dump_memory(const char *why, int min_mib);
 void nx2_mm_report_shared(void);
 void nx2_mm_usage(struct nx2_proc *p, uint64_t *images, uint64_t *data, int *nimages);
+int nx2_mm_usage_try(struct nx2_proc *p, uint64_t *images, uint64_t *data, int *nimages);
+int nx2_mm_describe_pc(struct nx2_proc *p, uint64_t pc, char *out, size_t n, uint64_t *off);
+/* /proc/<pid>/maps of p as Linux writes it (malloc'd into *out): length or -errno */
+long nx2_mm_maps_text(struct nx2_proc *p, char **out);
 int nx2_reap_threads(void);
 int nx2_guest_exec(const char *cmd, char *out, size_t size);
 uint64_t nx2_live_syscalls(void);
+int nx2_live_counts(int *processes);
+void nx2_prof_collect_now(void);
+long nx2_lkl_pread_chunked(int fd, void *buf, uint64_t len, uint64_t off);
 long nx2_sys_execve(struct nx2_thread *t, const char *path, char *const *argv, char *const *envp);
 void nx2_thread_exit(struct nx2_thread *t, int code) __attribute__((noreturn));
 void nx2_proc_exit(struct nx2_thread *t, int wait_status) __attribute__((noreturn));
+void nx2_thread_live_add(struct nx2_thread *t);
+void nx2_thread_finish(struct nx2_thread *t);
+void nx2_mn_resume_finish(struct nx2_thread *t);
+void nx2_mn_enter_gate(struct nx2_thread *t);
+
+/* ---- M:N userland thread multiplexer (rt/proc/mn_pool.c) ---- */
+struct nx2_mn_stats {
+	uint32_t active_guest;
+	uint32_t peak_guest;
+	uint32_t parked_now;
+	uint32_t parked_peak;
+	uint32_t pool_workers;
+	uint32_t pool_workers_peak;
+	uint64_t parks_total;
+	uint64_t wakes_total;
+};
+int nx2_mn_enabled(void);
+int nx2_mn_spawn_thread(struct nx2_thread *t);
+long nx2_mn_park_futex(struct nx2_thread *t, uint32_t *uaddr, uint32_t val, int64_t timeout_ns,
+		       uint32_t bitset, const long *args);
+long nx2_mn_wake_futex(uint32_t *uaddr, int max_wake, uint32_t bitset);
+long nx2_mn_park_sleep(struct nx2_thread *t, long nr, int64_t rel_ns, uint64_t rem_ptr, const long *args);
+void nx2_mn_wake_proc(struct nx2_proc *p);
+void nx2_mn_wake_pid(int pid);
+void nx2_mn_wake_tid(int tid);
+int nx2_mn_session_pending(int session);
+void nx2_mn_reap_workers(void);
+void nx2_mn_drain_idle(void);
+void nx2_mn_stats(struct nx2_mn_stats *out);
+int nx2_mn_shutdown(void);
+int nx2_guest_drain(int limit_ms);
 struct nx2_proc *nx2_mm_owner(struct nx2_proc *p);   /* p, or the parent it borrows from */
 long nx2_sys_rt_sigaction(struct nx2_thread *t, long *a);
 long nx2_sys_sigaltstack(struct nx2_thread *t, long *a);
 long nx2_sys_rt_sigreturn(struct nx2_thread *t);
 /* After a system call: deliver pending signals, restart or EINTR. */
 long nx2_signal_after(struct nx2_thread *t, long nr, long *args, long ret);
+void nx2_signal_ending(struct nx2_thread *t);   /* before the memory of its process goes */
 /* Allocate or return the shared signal return stub. 0 on failure. */
 uint64_t nx2_sigtramp(void);
+void nx2_sigtramp_close(void);
 /* the call again after a signal that needs no handler (parks like the first) */
 long nx2_sys_redo(struct nx2_thread *t, long nr, long *args);
 /* thread states for nx2_quiesce (a fork in a multi-threaded process) */
@@ -204,11 +306,12 @@ void nx2_unquiesce(struct nx2_proc *p);
 void nx2_signal_trap(struct nx2_thread *t, int sig, uint64_t pc, uint32_t insn);
 int nx2_thread_bind_kernel(struct nx2_thread *t);
 void nx2_mm_free_all(struct nx2_proc *p);
-void *nx2_mm_snapshot(struct nx2_proc *p, uint64_t only_containing);
+void *nx2_mm_snapshot(struct nx2_proc *p);
 void nx2_mm_restore(void *snapshot);
 /* a view saved by nx2_mm_snapshot back in place, keeping every area (share.c) */
 void nx2_mm_swap_restore(struct nx2_proc *owner, void *snapshot);
 void nx2_mm_swap_free(void *snapshot);
+void nx2_mm_views_move(struct nx2_proc *from, struct nx2_proc *to);   /* with its vmas */
 /* host side (a compositor): the memory guest MAP_SHARED mappings of the file
  * lkl_fd (calling task's table) use, at least len bytes; same address as
  * theirs. Release with nx2_shared_put. */
@@ -229,12 +332,13 @@ void nx2_share_unpark(struct nx2_proc *p);
 void nx2_share_leave(struct nx2_proc *p);
 int nx2_share_owner_exit(struct nx2_proc *p);   /* 1: memory stays for children */
 int nx2_share_owner_exec(struct nx2_proc *p);   /* 1: memory moved to a ghost */
-int nx2_image_check_fd(int fd);
+int nx2_image_check_fd(int fd, const char *path);
 
 /* LKL extensions (kernel/patches/0002) */
 #define NX2K_SYS_EXEC 247
 #define NX2K_SYS_SIGNAL_DEQUEUE 248
 #define NX2K_SYS_FLAGS_ADDR 249
+#define NX2K_SYS_EXEC_THREADS 253
 int lkl_task_clone_from(int parent_pid, unsigned long flags);
 int lkl_task_exit(int code, int group);
 
@@ -253,6 +357,7 @@ long nx2_futex(struct nx2_thread *t, uint32_t *uaddr, int op, uint32_t val, uint
 #define NX2_EACCES 13
 #define NX2_EFAULT 14
 #define NX2_EEXIST 17
+#define NX2_ENODEV 19
 #define NX2_EINVAL 22
 #define NX2_ENOSYS 38
 #define NX2_ETIMEDOUT 110

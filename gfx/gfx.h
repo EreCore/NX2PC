@@ -19,7 +19,7 @@ const char *nx2_input_pointer_node(void);
 int nx2_hid_to_linux(int usage);
 void nx2_input_key(int linux_code, int down);
 void nx2_input_pointer(int x, int y);
-void nx2_input_button(int which, int down);   /* 0 left, 1 right, 2 middle */
+int nx2_input_button(int which, int down);   /* 0 left, 1 right, 2 middle */
 void nx2_input_wheel(int steps);
 
 /* display and programs (gfx/display.c); all calls from the host thread
@@ -31,13 +31,17 @@ int nx2_gfx_open(void);                       /* fb0 + input + udev records; 0 o
 long nx2_gfx_launch(const char *command, const char *xkb_layout, int out_fd);
 /* 1 while the program runs, 0 once it ended (status in *status) */
 int nx2_gfx_running(long pid, int *status);
-/* SIGTERM to the program's session, SIGKILL after wait_ms. 0 when drained. */
-int nx2_gfx_stop(long pid, int wait_ms);
+/* SIGTERM to the program's session, SIGKILL after wait_ms, given up after
+ * limit_ms. 0 when drained. */
+int nx2_gfx_stop(long pid, int wait_ms, int limit_ms);
 /* the whole picture as the console shows it into dst (NX2_GFX_W x
  * NX2_GFX_H, pitch dst_px pixels; rgba_out: memory order R,G,B,A as libnx,
  * else XRGB8888): nx2drm's primary plane at its position on black and the
  * cursor plane over it, or /dev/fb0. Returns 1 (KMS), 0 (fb0), -1 (none). */
 int nx2_gfx_compose(uint32_t *dst, unsigned dst_px, int rgba_out);
+/* Returns 1 if KMS scanout is active (writing its update counter to *seq),
+ * 0 if /dev/fb0 is active, or -1 if neither is available. */
+int nx2_gfx_scanout_state(unsigned long *seq);
 /* 1 once anything was drawn (a KMS buffer is shown, or fb0 is not black) */
 int nx2_gfx_has_picture(void);
 void nx2_gfx_close(void);

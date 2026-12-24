@@ -83,8 +83,8 @@ int main(int argc, char **argv)
 		tot.msr_trap += st.msr_trap; tot.sysreg_unknown += st.sysreg_unknown; tot.inplace += st.inplace;
 		munmap(m, sb.st_size);
 	}
-	printf("TOTAL files=%lu text=%luMiB span=%luMiB svc=%u brk=%u hvc/smc=%u mrs_emu=%u msr_trap=%u "
-	       "sysreg?=%u inplace=%u largest=%s (%luMiB) without_sections=%lu\n", files, text_bytes >> 20, span_bytes >> 20,
+	printf("SUMME dateien=%lu text=%luMiB span=%luMiB svc=%u brk=%u hvc/smc=%u mrs_emu=%u msr_trap=%u "
+	       "sysreg?=%u inplace=%u groesstes=%s (%luMiB) ohne_sektionen=%lu\n", files, text_bytes >> 20, span_bytes >> 20,
 	       tot.svc, tot.brk, tot.hvc_smc, tot.mrs_emu, tot.msr_trap, tot.sysreg_unknown, tot.inplace,
 	       max_name, max_span >> 20, nosect);
 	return 0;

@@ -76,7 +76,7 @@ static struct nx2diag_options opts(const char *dir)
 {
 	struct nx2diag_options o = {0};
 	o.directory = dir;
-	o.app = "NX2Linux";
+	o.app = "NX2PC";
 	o.version = "0.1.0";
 	o.build_id = "0.1.0+test";
 	o.host_title = "sim:test";
@@ -91,7 +91,7 @@ static void test_sanitize(void)
 		{ "Authorization: Bearer abc.def.ghi", "abc.def", "Authorization:***" },
 		{ "GET https://example.org/search?q=private+stuff&x=1 200", "private", "https://example.org/search?…" },
 		{ "{\"access_token\":\"ya29.A0ARrdaM\"}", "ya29", "***" },
-		{ "open /home/nx2/Documents/Application.pdf failed", "Application", "/home/nx2/<…>" },
+		{ "open /home/nx2/Documents/Resume.pdf failed", "Resume", "/home/nx2/<…>" },
 		{ "config /home/nx2/.config/kwinrc ok", "<…>", "/home/nx2/.config/kwinrc" },
 		{ "key 3f8a9c2b1d4e5f60718293a4b5c6d7e8f9a0b1c2 used", "3f8a9c2b1d4e5f60718293a4b5c6d7e8f9a0b1c2", "<blob:40>" },
 		{ "ctl\x01\x1b[31mred", "\x1b", "ctl??[31mred" },
@@ -135,6 +135,57 @@ static void test_clean_session(void)
 	/* second open: previous was clean */
 	CHECK(nx2diag_open(&o, &prev) == 0, "reopen");
 	CHECK(!prev.unclean, "clean previous reported unclean");
+	nx2diag_close(NULL);
+}
+
+/* LOG over the bridge reads the session from memory (on Horizon the live
+ * file cannot be opened twice): same bytes as the file, offsets across parts. */
+static void test_log_copy(void)
+{
+	char dir[600];
+	subdir(dir, sizeof(dir), "copy");
+	struct nx2diag_options o = opts(dir);
+	o.file_cap = 4096;   /* several parts */
+	CHECK(nx2diag_open(&o, NULL) == 0, "open");
+	for (int i = 0; i < 200; i++)
+		NX2_LOGI(BOOT, 2000, "copy line %d", i);
+	size_t n = 0, n2 = 0;
+	uint64_t total = 0, total2 = 0;
+	char *all = nx2diag_log_copy(0, 1u << 20, &n, &total);
+	CHECK(all && n == total && n > 2 * 4096, "copy of %zu of %llu bytes", n, (unsigned long long)total);
+	CHECK(all && strstr(all, "copy line 0") && strstr(all, "copy line 199"), "first or last line missing");
+	char *tail = nx2diag_log_copy(total - 100, 1u << 20, &n2, &total2);
+	CHECK(tail && n2 == 100 && total2 == total && !memcmp(tail, all + total - 100, 100), "tail copy");
+	free(tail);
+	tail = nx2diag_log_copy(total, 1u << 20, &n2, &total2);
+	CHECK(!tail && n2 == 0, "nothing new at the end");
+	tail = nx2diag_log_copy(10, 50, &n2, &total2);
+	CHECK(tail && n2 == 50 && !memcmp(tail, all + 10, 50), "bounded copy");
+	free(tail);
+	/* the part files together hold the same bytes */
+	size_t got = 0;
+	for (int part = 0; part < 100 && all; part++) {
+		char p[700];
+		if (part)
+			snprintf(p, sizeof(p), "%s/session-%s.%d.log", dir, nx2diag_session_id(), part);
+		else
+			snprintf(p, sizeof(p), "%s/session-%s.log", dir, nx2diag_session_id());
+		char *f = slurp(p);
+		if (!f)
+			break;
+		size_t fl = strlen(f);
+		CHECK(got + fl <= n && !memcmp(f, all + got, fl), "part %d differs from the copy", part);
+		got += fl;
+		free(f);
+	}
+	CHECK(got == n, "parts hold %zu of %zu bytes", got, n);
+	free(all);
+	nx2diag_close(NULL);
+	/* a new session starts at offset 0 */
+	CHECK(nx2diag_open(&o, NULL) == 0, "reopen");
+	all = nx2diag_log_copy(0, 1u << 20, &n, &total);
+	CHECK(all && strstr(all, "NX2PC") && !strstr(all, "copy line"), "old session in the new copy");
+	free(all);
 	nx2diag_close(NULL);
 }
 
@@ -209,6 +260,39 @@ static void test_rotation_and_cap(void)
 	CHECK(n > 1, "no continuation files (%d)", n);
 	/* cap is enforced at rotation/open; the current file may exceed it by one part */
 	CHECK((uint64_t)total <= o.dir_cap + o.file_cap + 64 * 1024, "dir cap exceeded: %ld", total);
+}
+
+/* In a full folder the oldest logs go, not the report just written. */
+static void test_report_kept(void)
+{
+	char dir[600];
+	subdir(dir, sizeof(dir), "full");
+	struct nx2diag_options o = opts(dir);
+	o.file_cap = 16 * 1024;
+	o.dir_cap = 96 * 1024;
+	for (int s = 0; s < 3; s++) {
+		CHECK(nx2diag_open(&o, NULL) == 0, "open %d", s);
+		for (int i = 0; i < 2000; i++)
+			NX2_LOGI(SYS, 7000, "line %d of session %d with some padding text", i, s);
+		nx2diag_close(NULL);
+	}
+	fflush(stdout);
+	pid_t pid = fork();
+	if (pid == 0)
+		child_crash(dir);
+	int status = 0;
+	waitpid(pid, &status, 0);
+	struct nx2diag_previous prev;
+	CHECK(nx2diag_open(&o, &prev) == 0 && prev.unclean, "open after crash");
+	for (int i = 0; i < 300; i++)
+		NX2_LOGI(SYS, 7000, "line %d of the session after it with some padding text", i);
+	char *rep = prev.report_path[0] ? slurp(prev.report_path) : NULL;
+	CHECK(rep && strstr(rep, "about to die"), "the report was deleted (%s)", prev.report_path);
+	free(rep);
+	long total = 0;
+	count_files(dir, "session-000001", &total);
+	CHECK(!total, "the oldest log is still there (%ld bytes)", total);
+	nx2diag_close(NULL);
 }
 
 static void *writer(void *arg)
@@ -286,7 +370,7 @@ static void test_crash_path(void)
 	NX2_LOGI(PROC, 9100, "spawn kwin_wayland pid=%d", 12);
 	nx2diag_crash("guest fault", "pc=0x7f00001234 in kwin_wayland");
 	char *log = slurp(nx2diag_session_path());
-	CHECK(log && strstr(log, "F crash 9000 CRASH guest fault") && strstr(log, "Recent events (ring buffer)") &&
+	CHECK(log && strstr(log, "F crash 9000 CRASH guest fault") && strstr(log, "letzte Zeilen") &&
 	      strstr(log, "spawn kwin_wayland"), "crash path output");
 	free(log);
 	nx2diag_close(NULL);
@@ -306,12 +390,14 @@ int main(int argc, char **argv)
 	mkdir(base, 0755);
 	test_sanitize();
 	test_clean_session();
+	test_log_copy();
 	test_critical_is_synced();
 	test_unclean_detection(argv[0]);
 	test_rotation_and_cap();
+	test_report_kept();
 	test_threads();
 	test_write_failures();
 	test_crash_path();
-	printf("%s: %d checks, %d failures\n", failures ? "FAILED" : "OK", checks, failures);
+	printf("%s: %d checks, %d failures\n", failures ? "ERROR" : "OK", checks, failures);
 	return failures ? 1 : 0;
 }

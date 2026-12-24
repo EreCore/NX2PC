@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * kmstest - guest program (Arch Linux ARM, aarch64) that checks the path
- * KWin uses on NX2Linux's KMS device: modeset with a dumb buffer, then GBM +
+ * KWin uses on NX2PC's KMS device: modeset with a dumb buffer, then GBM +
  * EGL (Mesa kms_swrast/softpipe) rendering into scanout buffers with page
  * flips. Prints one line per step; exit 0 if all steps worked.
  *   kmstest [/dev/dri/card0] [frames]
@@ -20,7 +20,7 @@
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 
-#define STEP(ok, ...) do { printf("kmstest: %s ", (ok) ? "OK    " : "FAILED"); printf(__VA_ARGS__); printf("\n"); fflush(stdout); if (!(ok)) return 1; } while (0)
+#define STEP(ok, ...) do { printf("kmstest: %s ", (ok) ? "OK    " : "ERROR"); printf(__VA_ARGS__); printf("\n"); fflush(stdout); if (!(ok)) return 1; } while (0)
 
 static void flip_done(int fd, unsigned seq, unsigned s, unsigned us, void *data) { *(int *)data = 0; }
 

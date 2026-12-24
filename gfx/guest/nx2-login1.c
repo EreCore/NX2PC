@@ -13,6 +13,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -278,8 +279,30 @@ static const sd_bus_vtable user_vt[] = {
 	SD_BUS_VTABLE_END
 };
 
-int main(void)
+/* --ready-fd=N: once the name is owned, write "ready\n" to descriptor N and
+ * close it. nx2-desktop.sh waits on a pipe for that line instead of asking
+ * the bus again and again (every dbus-send is a fork and exec on NX2Linux). */
+static int ready_fd_arg(int argc, char **argv)
 {
+	for (int i = 1; i < argc; i++) {
+		if (!strncmp(argv[i], "--ready-fd=", 11)) {
+			char *end;
+			long fd = strtol(argv[i] + 11, &end, 10);
+			if (*end || fd < 0 || fd > 1023) {
+				fprintf(stderr, "nx2-login1: bad %s\n", argv[i]);
+				exit(2);
+			}
+			return (int)fd;
+		}
+		fprintf(stderr, "nx2-login1: unknown argument %s\n", argv[i]);
+		exit(2);
+	}
+	return -1;
+}
+
+int main(int argc, char **argv)
+{
+	int ready_fd = ready_fd_arg(argc, argv);
 	sd_bus *bus = NULL;
 	int r = sd_bus_open_system(&bus);
 	if (r < 0) {
@@ -310,6 +333,12 @@ int main(void)
 		return 1;
 	}
 	fprintf(stderr, "nx2-login1: ready\n");
+	if (ready_fd >= 0) {
+		/* the reader may be gone already: a failed write must not kill us */
+		signal(SIGPIPE, SIG_IGN);
+		(void)!write(ready_fd, "ready\n", 6);
+		close(ready_fd);
+	}
 	for (;;) {
 		r = sd_bus_process(bus, NULL);
 		if (r < 0) {

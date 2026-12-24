@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC: LibreWolf for the Arch Linux ARM guest, repackaged from the official
+# LibreWolf linux-arm64 release (unchanged program files) plus the NX2PC
+# system configuration: a defaultPref() block appended to librewolf.cfg,
+# LibreWolf's policies.json with uBlock Origin installed from a local file,
+# the signed uBlock Origin 1.77.4 release, and a menu entry that starts
+# LibreWolf through the NX2PC launcher. Build: makepkg (CARCH=aarch64, no
+# compilation). Corresponding source: librewolf-162.0.1-1.source.tar.gz.
+pkgname=librewolf
+pkgver=162.0.1
+pkgrel=1
+_lwrel=1
+pkgdesc='LibreWolf web browser (official arm64 build) with the NX2PC configuration for the Switch 2'
+arch=(aarch64)
+url='https://librewolf.net/'
+license=('MPL-2.0' 'GPL-2.0-or-later')
+# The same dependencies as the former Arch Linux ARM firefox package, so that
+# no package of the disk image is left without a reason to be installed.
+depends=(alsa-lib at-spi2-core bash cairo dbus ffmpeg fontconfig freetype2 gdk-pixbuf2 glib2 glibc gtk3
+         hicolor-icon-theme libgcc libpulse libstdc++ libx11 libxcb libxcomposite libxdamage libxext libxfixes
+         libxrandr libxss libxt mime-types nspr nss pango ttf-font)
+provides=(librewolf)
+options=(!strip !debug !lto)
+source=("https://dl.librewolf.net/librewolf/${pkgver}-${_lwrel}/librewolf-${pkgver}-${_lwrel}-linux-arm64-package.tar.xz"
+        "ublock-1.77.4.xpi::https://github.com/gorhill/uBlock/releases/download/1.77.4/uBlock0_1.77.4.firefox.signed.xpi"
+        nx2pc.cfg policies.json librewolf.desktop)
+noextract=("librewolf-${pkgver}-${_lwrel}-linux-arm64-package.tar.xz")
+sha256sums=('2cd424d63995cd562a8588c41c970f03ca709508ef6d6658f34ec5e72556c244'
+            '5ffd52b863d5a02a639423e90252f7a7f8866c5599e360970f4d1f69dfc4b74a'
+            SKIP SKIP SKIP)
+
+package() {
+  install -d "$pkgdir/usr/lib"
+  bsdtar -xf "$srcdir/librewolf-${pkgver}-${_lwrel}-linux-arm64-package.tar.xz" -C "$pkgdir/usr/lib"
+  local lw="$pkgdir/usr/lib/librewolf"
+  cat "$srcdir/nx2pc.cfg" >> "$lw/librewolf.cfg"
+  install -Dm644 "$srcdir/policies.json" "$lw/distribution/policies.json"
+  install -Dm644 "$srcdir/ublock-1.77.4.xpi" "$lw/distribution/ublock.xpi"
+  install -Dm644 "$srcdir/librewolf.desktop" "$pkgdir/usr/share/applications/librewolf.desktop"
+  for s in 16 32 48 64 128; do
+    install -Dm644 "$lw/browser/chrome/icons/default/default$s.png" \
+      "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/librewolf.png"
+  done
+  install -d "$pkgdir/usr/bin"
+  ln -s /usr/lib/librewolf/librewolf "$pkgdir/usr/bin/librewolf"
+}

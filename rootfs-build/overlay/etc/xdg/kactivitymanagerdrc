@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC 0.6.1: keep ActivityManager core D-Bus service active for plasmashell,
+# but disable background SQLite resource scoring and desktop event spy plugins.
+[Plugins]
+org.kde.ActivityManager.ActivityRunnerEnabled=false
+org.kde.ActivityManager.ActivityTemplatesEnabled=false
+org.kde.ActivityManager.GlobalShortcutsEnabled=false
+org.kde.ActivityManager.LibreOfficeEventSpyEnabled=false
+org.kde.ActivityManager.RecentlyUsedEventSpyEnabled=false
+org.kde.ActivityManager.ResourceScoringEnabled=false
+org.kde.ActivityManager.RunApplicationEnabled=false

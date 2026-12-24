@@ -6,7 +6,7 @@ rodata R--, data RW-) and only then does libounce's start code (__nx_dynamic)
 apply the relocations it finds through .dynamic (DT_RELR, DT_RELA). A
 relocation whose target lies in a segment without W writes to read-only memory
 before main(): a data abort that takes the whole host game down and leaves no
-log. NX2Linux 0.1.0 and 0.2.0 had 9790 of them (LKL's .rodata).
+log. NX2PC 0.1.0 and 0.2.0 had 9790 of them (LKL's .rodata).
 
 What the start code does, and so what is checked (from .dynamic, as it does):
   1. DT_RELR and DT_RELA targets lie in a PT_LOAD segment with PF_W

@@ -1,0 +1,8 @@
+NAME="NX2PC"
+PRETTY_NAME="NX2PC 0.5.5 (based on Arch Linux ARM)"
+ID=nx2pc
+ID_LIKE=arch
+VERSION="0.5.5"
+VERSION_ID=0.5.5
+HOME_URL="https://github.com/EreCore/NX2PC"
+BUG_REPORT_URL="https://github.com/EreCore/NX2PC/issues"

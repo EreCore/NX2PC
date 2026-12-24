@@ -1,0 +1,27 @@
+{
+ "name": "uBlock0@raymondhill.net",
+ "description": "NX2PC: uBlock Origin without its start-up brake, dark theme",
+ "type": "storage",
+ "data": {
+  "advancedSettings": [
+   [
+    "selfieDelayInSeconds",
+    "5"
+   ],
+   [
+    "autoUpdateDelayAfterLaunch",
+    "300"
+   ]
+  ],
+  "userSettings": [
+   [
+    "suspendUntilListsAreLoaded",
+    "false"
+   ],
+   [
+    "uiTheme",
+    "dark"
+   ]
+  ]
+ }
+}

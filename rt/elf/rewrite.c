@@ -127,14 +127,14 @@ int nx2_scan(uint8_t *code, uint64_t len, uint64_t base_off,
 {
 	int n = 0;
 	for (uint64_t off = 0; off + 4 <= len; off += 4) {
-		uint32_t insn;
-		__builtin_memcpy(&insn, code + off, 4);
+		uint32_t orig;
+		__builtin_memcpy(&orig, code + off, 4);
 		/* fast reject: only the 0xd4/0xd5/0xd6 major groups are interesting */
-		uint32_t top = insn >> 24;
+		uint32_t top = orig >> 24;
 		if (top < 0xd4 || top > 0xd6)
 			continue;
 		struct nx2_site s;
-		uint32_t orig = insn;
+		uint32_t insn = orig;
 		int k = nx2_classify(&insn, &s);
 		if (!k)
 			continue;
@@ -164,4 +164,58 @@ int nx2_scan(uint8_t *code, uint64_t len, uint64_t base_off,
 		n++;
 	}
 	return n;
+}
+
+/* A program that finds itself broken often writes to address 0 and then calls
+ * abort() (Mozilla's MOZ_CRASH: 53790 places in libxul.so, all of them like
+ * this). On Linux the fault ends that program; on the console any fault ends
+ * the host program with everything in it. Without the write it is abort()
+ * that ends it, by a signal, and only it.
+ *
+ *	mov x8, xzr
+ *	...                   at most six, none branches or changes x8
+ *	str x9, [x8]          -> nop
+ *	adrp x8 / ldr x8, [x8, #n] / blr x8      or nop / adr / blr, bl, brk
+ */
+static int calls_next(const uint32_t *w)
+{
+	uint32_t m = w[1] & 31;
+	if ((w[1] & 0xfc000000u) == 0x94000000u || (w[1] & 0xffe0001fu) == 0xd4200000u)
+		return 1;
+	if ((w[1] & 0x9f000000u) == 0x90000000u)
+		return (w[2] & 0xffc003ffu) == (0xf9400000u | m << 5 | m) && w[3] == (0xd63f0000u | m << 5);
+	return w[1] == NX2_INSN_NOP && (w[2] & 0x9f000000u) == 0x10000000u && w[3] == (0xd63f0000u | (w[2] & 31) << 5);
+}
+
+static int is_zero(const uint32_t *w, uint64_t i, uint32_t rn)
+{
+	for (uint64_t k = 1; k <= 7 && k <= i; k++) {
+		uint32_t p = w[i - k];
+		if (p == (0xaa1f03e0u | rn) || p == (0xd2800000u | rn))   /* mov xN, xzr; mov xN, #0 */
+			return 1;
+		if ((p & 0x7c000000u) == 0x14000000u || (p & 0xfe000000u) == 0xd6000000u ||   /* b, bl, br, blr, ret */
+		    (p & 0xfe000000u) == 0x54000000u || (p & 0x7c000000u) == 0x34000000u)      /* b.cond, cbz, tbz */
+			return 0;
+		int str_imm = (p & 0xbfc00000u) == 0xb9000000u;   /* only reads its registers */
+		if (!str_imm && ((p & 31) == rn || ((p >> 10) & 31) == rn || ((p & 0x0a000000u) == 0x08000000u && ((p >> 5) & 31) == rn)))
+			return 0;
+	}
+	return 0;
+}
+
+int nx2_quiet_crashes(uint8_t *code, uint64_t len)
+{
+	uint32_t *w = (uint32_t *)(void *)code;
+	uint64_t n = len / 4;
+	int found = 0;
+	for (uint64_t i = 1; i + 3 < n; i++) {
+		if ((w[i] & 0xbffffc00u) != 0xb9000000u)   /* str wT or xT, [xN] */
+			continue;
+		uint32_t rn = (w[i] >> 5) & 31;
+		if (rn == 31 || !calls_next(w + i) || !is_zero(w, i, rn))
+			continue;
+		w[i] = NX2_INSN_NOP;
+		found++;
+	}
+	return found;
 }

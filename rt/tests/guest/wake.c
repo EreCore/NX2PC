@@ -41,7 +41,7 @@ static int run(int kind, int use_ppoll)
 	char b[8];
 	read(p.fd, b, kind == 0 ? 8 : 1);
 	printf("wake: %s %s: r=%d after %.2f s %s\n", kind == 0 ? "eventfd" : "pipe", use_ppoll ? "ppoll" : "poll", r, dt,
-	       r == 1 && dt < 2 ? "OK" : "FAILED");
+	       r == 1 && dt < 2 ? "OK" : "ERROR");
 	return r == 1 && dt < 2 ? 0 : 1;
 }
 /* two threads blocked in poll at once (GLib: main loop + GDBus worker):
@@ -73,7 +73,7 @@ static int run_two(void)
 	struct timespec to = { 5, 0 };
 	int r = ppoll(&p, 1, &to, NULL);
 	double dt = now() - t0;
-	printf("wake: two waiting threads: r=%d after %.2f s %s\n", r, dt, r == 1 && dt < 2 ? "OK" : "FAILED");
+	printf("wake: two waiting threads: r=%d after %.2f s %s\n", r, dt, r == 1 && dt < 2 ? "OK" : "ERROR");
 	fflush(stdout);
 	return r == 1 && dt < 2 ? 0 : 1;
 }

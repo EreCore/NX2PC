@@ -1,0 +1,5 @@
+# Ark's synchronous plugin scan stalls FolderView while inspecting libarchive.
+# The Ark application remains available for opening and creating archives.
+[Show]
+compressfileitemaction=false
+extractfileitemaction=false

@@ -8,12 +8,16 @@
  * kernel, the guest programs and the host all see the same memory: on every
  * commit the host is told which buffers to show (nx2_drm_scanout and
  * nx2_drm_cursor, in NX2Linux's host code; the host draws the cursor over
- * the picture). Page-flip events are sent at once (no vblank).
+ * the picture). The host interrupts at every refresh of the real screen: that
+ * is the vblank, and page-flip events wait for it. Compositors time their
+ * frames by it - with events sent at once KWin ran at 47 to 66 pictures per
+ * second against a screen of 60 (hardware session 50).
  * The primary plane may be smaller than the mode and placed anywhere (the
  * host shows black around it): KWin 6.8 puts the cursor alone on the primary
  * plane while the scene is empty, and a driver that demands a full-screen
  * primary plane makes its modeset fail (KWin then retries for seconds).
  */
+#include <linux/interrupt.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/dma-map-ops.h>
@@ -39,6 +43,7 @@
 #include <drm/drm_plane.h>
 #include <drm/drm_simple_kms_helper.h>
 #include <drm/drm_vblank.h>
+#include <asm/irq.h>
 
 #define NX2DRM_W 1280
 #define NX2DRM_H 720
@@ -47,6 +52,8 @@
 void nx2_drm_scanout(const void *vaddr, unsigned int pitch, unsigned int width, unsigned int height,
 		     unsigned int fourcc, int x, int y);
 void nx2_drm_cursor(const void *vaddr, unsigned int pitch, unsigned int width, unsigned int height, int x, int y);
+/* the interrupt the host shall raise at every refresh; on: wanted now */
+void nx2_drm_vblank_source(int irq, int on);
 
 /* LKL's architecture DMA ops serve PCI devices only (they take the PCI
  * host's sysdata). The display's buffers come from the host instead
@@ -83,18 +90,24 @@ struct nx2drm {
 	struct drm_crtc crtc;
 	struct drm_encoder encoder;
 	struct drm_connector conn;
+	int irq;
 };
 
 static const u32 nx2drm_formats[] = { DRM_FORMAT_XRGB8888, DRM_FORMAT_ARGB8888 };
 static const u32 nx2drm_cursor_formats[] = { DRM_FORMAT_ARGB8888 };
 
+/* 720p60 of CEA-861: exactly 60.000 Hz, as the screen (CVT makes 59.86) */
+static const struct drm_display_mode nx2drm_mode = {
+	DRM_MODE("1280x720", DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED, 74250, NX2DRM_W, 1390, 1430, 1650, 0,
+		 NX2DRM_H, 725, 730, 750, 0, DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC)
+};
+
 static int nx2drm_get_modes(struct drm_connector *c)
 {
-	struct drm_display_mode *m = drm_cvt_mode(c->dev, NX2DRM_W, NX2DRM_H, 60, false, false, false);
+	struct drm_display_mode *m = drm_mode_duplicate(c->dev, &nx2drm_mode);
 
 	if (!m)
 		return 0;
-	m->type |= DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED;
 	drm_mode_probed_add(c, m);
 	c->display_info.width_mm = 155;   /* the Switch 2 panel, ~7.9" 16:9 */
 	c->display_info.height_mm = 87;
@@ -190,8 +203,31 @@ static void nx2drm_send_event(struct drm_crtc *crtc)
 		return;
 	crtc->state->event = NULL;
 	spin_lock_irq(&crtc->dev->event_lock);
-	drm_crtc_send_vblank_event(crtc, ev);
+	/* no vblank while the CRTC is off: then at once */
+	if (!drm_crtc_vblank_get(crtc))
+		drm_crtc_arm_vblank_event(crtc, ev);
+	else
+		drm_crtc_send_vblank_event(crtc, ev);
 	spin_unlock_irq(&crtc->dev->event_lock);
+}
+
+static irqreturn_t nx2drm_refresh(int irq, void *data)
+{
+	struct nx2drm *p = data;
+
+	drm_crtc_handle_vblank(&p->crtc);
+	return IRQ_HANDLED;
+}
+
+static int nx2drm_enable_vblank(struct drm_crtc *crtc)
+{
+	nx2_drm_vblank_source(container_of(crtc, struct nx2drm, crtc)->irq, 1);
+	return 0;
+}
+
+static void nx2drm_disable_vblank(struct drm_crtc *crtc)
+{
+	nx2_drm_vblank_source(container_of(crtc, struct nx2drm, crtc)->irq, 0);
 }
 
 static void nx2drm_crtc_flush(struct drm_crtc *crtc, struct drm_atomic_state *state)
@@ -202,12 +238,14 @@ static void nx2drm_crtc_flush(struct drm_crtc *crtc, struct drm_atomic_state *st
 
 static void nx2drm_crtc_enable(struct drm_crtc *crtc, struct drm_atomic_state *state)
 {
+	drm_crtc_vblank_on(crtc);
 }
 
 static void nx2drm_crtc_disable(struct drm_crtc *crtc, struct drm_atomic_state *state)
 {
 	nx2_drm_scanout(NULL, 0, 0, 0, 0, 0, 0);
 	nx2_drm_cursor(NULL, 0, 0, 0, 0, 0);
+	drm_crtc_vblank_off(crtc);
 	nx2drm_send_event(crtc);
 }
 
@@ -225,6 +263,8 @@ static const struct drm_crtc_funcs nx2drm_crtc_funcs = {
 	.page_flip = drm_atomic_helper_page_flip,
 	.atomic_duplicate_state = drm_atomic_helper_crtc_duplicate_state,
 	.atomic_destroy_state = drm_atomic_helper_crtc_destroy_state,
+	.enable_vblank = nx2drm_enable_vblank,
+	.disable_vblank = nx2drm_disable_vblank,
 };
 
 static const struct drm_mode_config_funcs nx2drm_mode_funcs = {
@@ -301,6 +341,14 @@ static int nx2drm_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 	ret = drm_connector_attach_encoder(&p->conn, &p->encoder);
+	if (ret)
+		return ret;
+	p->irq = lkl_get_free_irq("nx2drm");
+	if (p->irq < 0)
+		return p->irq;
+	ret = devm_request_irq(&pdev->dev, p->irq, nx2drm_refresh, IRQF_NOBALANCING, "nx2drm", p);
+	if (!ret)
+		ret = drm_vblank_init(drm, 1);
 	if (ret)
 		return ret;
 	drm_mode_config_reset(drm);

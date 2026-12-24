@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# NX2PC 0.6.2: Cap out-of-process KIO worker proliferation.
+# Prevents System Settings / Dolphin thumbnailers from spawning 4+ simultaneous
+# 188 MiB kioworker processes (~750 MiB spike seen in 0.6.1 session 000026).
+[Global]
+MaxInstances=2
+MaxInstancesPerHost=1

@@ -24,7 +24,7 @@ int main(int argc, char **argv)
 		return 1;
 	char dir[512];
 	snprintf(dir, sizeof(dir), "%s/diag", argc > 1 ? argv[1] : ".");
-	struct nx2diag_options o = { .directory = dir, .app = "NX2Linux", .version = NX2_VERSION,
+	struct nx2diag_options o = { .directory = dir, .app = "NX2PC", .version = NX2_VERSION,
 				     .build_id = NX2_BUILD_ID, .host_title = nx2h_info()->host_title,
 				     .echo_stderr = 0 };
 	nx2diag_open(&o, NULL);
@@ -53,9 +53,9 @@ int main(int argc, char **argv)
 	if (nl) *nl = 0;
 	printf("KERNEL %s\n", buf);
 
-	fd = lkl_sys_open("/tmp/test-file", LKL_O_CREAT | LKL_O_RDWR, 0644);
-	CHECK(fd >= 0 && lkl_sys_write(fd, "hello", 5) == 5, "write");
-	CHECK(lkl_sys_lseek(fd, 0, LKL_SEEK_SET) == 0 && lkl_sys_read(fd, buf, 5) == 5 && !memcmp(buf, "hello", 5), "read back");
+	fd = lkl_sys_open("/tmp/datei", LKL_O_CREAT | LKL_O_RDWR, 0644);
+	CHECK(fd >= 0 && lkl_sys_write(fd, "hallo", 5) == 5, "write");
+	CHECK(lkl_sys_lseek(fd, 0, LKL_SEEK_SET) == 0 && lkl_sys_read(fd, buf, 5) == 5 && !memcmp(buf, "hallo", 5), "read back");
 	lkl_sys_close(fd);
 
 	int p[2];
@@ -110,6 +110,15 @@ int main(int argc, char **argv)
 	printf("KERNEL boot=%.1f ms kernel_threads=%u (peak %u) syscall=%.0f ns (lkl_sys_getppid, %s)\n",
 	       boot_ms, kt, kp, ns_per, nx2h_info()->platform);
 	NX2_LOGI(TEST, 1, "boot=%.1f ms kthreads=%u syscall=%.0f ns", boot_ms, kt, ns_per);
+
+	/* The console's end: root read-only, then the network device goes. It
+	 * must be off its driver before its memory is freed. */
+	CHECK((r = nx2k_net_start()) == 0, "network %ld", r);
+	CHECK(lkl_netdev_get_ifindex(0) > 0, "no eth0");
+	CHECK((r = lkl_sys_mount(NULL, "/", NULL, LKL_MS_REMOUNT | LKL_MS_RDONLY, NULL)) == 0, "root read-only %ld", r);
+	CHECK((r = lkl_sys_mkdir("/sysfs", 0700)) == -LKL_EROFS, "root still writable %ld", r);
+	nx2k_net_stop();
+	CHECK((r = lkl_netdev_get_ifindex(0)) == -LKL_ENODEV, "network device still bound %ld", r);
 	nx2k_stop();
 	/* every host thread of the kernel is released after the stop, the
 	 * detached ones included (0.2.3: they used to be kept on Horizon) */
@@ -124,6 +133,6 @@ int main(int argc, char **argv)
 	CHECK(nx2h_thread_selftest() == 1, "thread id: create == self inside the thread");
 	nx2h_report("kernel test");
 	nx2diag_close(NULL);
-	printf("%s: %d checks, %d failures\n", failures ? "FAILED" : "OK", checks, failures);
+	printf("%s: %d checks, %d failures\n", failures ? "FEHLER" : "OK", checks, failures);
 	return failures != 0;
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-# NX2Linux - fetch and verify Arch Linux packages without root.
+# NX2PC - fetch and verify Arch Linux packages without root.
 #
 # Used for the laptop-side toolchain (x86_64 packages such as qemu-user-static
 # and the aarch64-linux-gnu cross compiler) and for Arch Linux ARM packages.
@@ -90,7 +90,7 @@ def main():
     for name in a.packages:
         hit = [(repo, db[name]) for repo, db in repos.items() if name in db]
         if not hit:
-            print(f"MISSING  {name}: in no database", file=sys.stderr); failures += 1; continue
+            print(f"MISSING    {name}: missing from package databases", file=sys.stderr); failures += 1; continue
         repo, f = hit[0]
         fn, want = f["FILENAME"][0], f["SHA256SUM"][0]
         pkg, sig = os.path.join(a.cache, fn), os.path.join(a.cache, fn + ".sig")
@@ -105,16 +105,16 @@ def main():
                 except Exception as e:
                     err = e
             if err:
-                print(f"ERROR    {name}: download {err}", file=sys.stderr); failures += 1; continue
+                print(f"ERROR   {name}: Download {err}", file=sys.stderr); failures += 1; continue
         got = sha256(pkg)
         if got != want:
-            print(f"ERROR    {name}: SHA-256 {got} != database {want}", file=sys.stderr)
+            print(f"ERROR   {name}: SHA-256 {got} != database {want}", file=sys.stderr)
             os.unlink(pkg); failures += 1; continue
         if not os.path.exists(sig):
             fetch(a.mirror[0].format(repo=repo, file=fn + ".sig", name=name, initial=name[0]), sig)
         ok, info = gpg_verify(gnupghome, sig, pkg, revoked)
         if not ok:
-            print(f"ERROR    {name}: signature {info}", file=sys.stderr)
+            print(f"ERROR   {name}: signature {info}", file=sys.stderr)
             os.unlink(pkg); failures += 1; continue
         print(f"OK       {name} {f['VERSION'][0]} sha256={got[:16]}… key={info[0][-16:]}")
         if a.manifest:

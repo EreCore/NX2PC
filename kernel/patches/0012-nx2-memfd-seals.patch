@@ -1,0 +1,72 @@
+diff --git a/fs/ramfs/inode.c b/fs/ramfs/inode.c
+index 41f9995da..bb690dbd1 100644
+--- a/fs/ramfs/inode.c
++++ b/fs/ramfs/inode.c
+@@ -213,7 +213,21 @@ static int ramfs_show_options(struct seq_file *m, struct dentry *root)
+ 	return 0;
+ }
+
++#if defined(CONFIG_LKL) && !defined(CONFIG_SHMEM)
++static void ramfs_free_inode(struct inode *inode)
++{
++	/* Only memfd_create gives regular ramfs inodes private seal storage.
++	 * i_fop shares its slot with free_inode and is no longer available. */
++	if (inode->i_op == &ramfs_file_inode_operations)
++		kfree(inode->i_private);
++	free_inode_nonrcu(inode);
++}
++#endif
++
+ static const struct super_operations ramfs_ops = {
++#if defined(CONFIG_LKL) && !defined(CONFIG_SHMEM)
++	.free_inode	= ramfs_free_inode,
++#endif
+ 	.statfs		= simple_statfs,
+ 	.drop_inode	= inode_just_drop,
+ 	.show_options	= ramfs_show_options,
+diff --git a/mm/memfd.c b/mm/memfd.c
+index a405eaa45..d3fc466ce 100644
+--- a/mm/memfd.c
++++ b/mm/memfd.c
+@@ -18,6 +18,9 @@
+ #include <linux/hugetlb.h>
+ #include <linux/shmem_fs.h>
+ #include <linux/memfd.h>
++#if defined(CONFIG_LKL) && !defined(CONFIG_SHMEM)
++#include <linux/ramfs.h>
++#endif
+ #include <linux/pid_namespace.h>
+ #include <uapi/linux/memfd.h>
+ #include "swap.h"
+@@ -210,6 +213,10 @@ static int memfd_wait_for_pins(struct address_space *mapping)
+
+ static unsigned int *memfd_file_seals_ptr(struct file *file)
+ {
++#if defined(CONFIG_LKL) && !defined(CONFIG_SHMEM)
++	if (file->f_op == &ramfs_file_operations)
++		return file_inode(file)->i_private;
++#endif
+ 	if (shmem_file(file))
+ 		return &SHMEM_I(file_inode(file))->seals;
+
+@@ -471,6 +478,20 @@ static struct file *alloc_file(const char *name, unsigned int flags)
+ 	}
+ 	if (IS_ERR(file))
+ 		return file;
++#if defined(CONFIG_LKL) && !defined(CONFIG_SHMEM)
++	/* Without shmem, memfds are anonymous ramfs files. Give only these
++	 * inodes a seal word before publication. All descriptors, including
++	 * /proc reopens and SCM_RIGHTS transfers, then see the same seals. */
++	if (file->f_op == &ramfs_file_operations) {
++		file_seals = kmalloc(sizeof(*file_seals), GFP_KERNEL);
++		if (!file_seals) {
++			fput(file);
++			return ERR_PTR(-ENOMEM);
++		}
++		*file_seals = F_SEAL_SEAL;
++		file_inode(file)->i_private = file_seals;
++	}
++#endif
+ 	file->f_mode |= FMODE_LSEEK | FMODE_PREAD | FMODE_PWRITE;
+ 	file->f_flags |= O_LARGEFILE;
+

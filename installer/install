@@ -1,7 +1,0 @@
-#!/bin/bash
-# SPDX-License-Identifier: GPL-2.0-or-later
-set -eu
-export LC_ALL=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
-dir=$(dirname "$(realpath "$0")")
-(cd "$dir" && sha256sum --quiet -c FILES.sha256) || { echo "Installer damaged. Download a fresh copy." >&2; exit 1; }
-exec /usr/bin/python3 -EsB "$dir/install.py" "$@"

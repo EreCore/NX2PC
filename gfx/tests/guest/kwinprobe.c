@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * kwinprobe - guest program (Arch Linux ARM, aarch64): checks the exact
  * conditions KWin 6.8's DRM backend waits for before it presents a frame,
- * on NX2Linux's KMS device, one line per finding:
+ * on NX2PC's KMS device, one line per finding:
  *   - clocks: the program's CLOCK_MONOTONIC against the kernel's (page-flip
  *     event timestamp, /proc/uptime) and an absolute timerfd
  *   - buffer readiness: poll(POLLIN, 0) on a GBM buffer's dma-buf and on the

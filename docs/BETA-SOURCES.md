@@ -1,7 +1,0 @@
-# NX2Linux 0.5.1 Beta sources and notices
-
-[Download the corresponding source archive](https://github.com/EreCore/NX2Linux/releases/download/v0.5.1-beta.1/NX2Linux-0.5.1-Beta-Sources.tar) from the same [release](https://github.com/EreCore/NX2Linux/releases/tag/v0.5.1-beta.1). This download is free and optional for installation. It includes NX2Linux, LKL, interface files, configuration, build and installation scripts, runtime sources and the guest overlay, including Mesa, its patch and Wayland protocols.
-
-The combined console program is supplied under GNU GPL version 2. See LICENSE, THIRD_PARTY_NOTICES.md and licenses/ for the applicable terms and acknowledgements. The embedded guest programs and artwork retain their individual terms. The installer scripts are supplied as source under their individual SPDX notices.
-
-Arch Linux ARM packages and the temporary Arch Linux QEMU helper are downloaded directly by the installer. Neither a preinstalled Linux disk nor those package archives are distributed here. The selected package versions are saved in switch/NX2Linux/current.lock. Upstream resources include [Arch Linux ARM](https://archlinuxarm.org/packages), [ARM packaging](https://github.com/archlinuxarm/PKGBUILDs) and [Arch packaging](https://gitlab.archlinux.org/archlinux/packaging/packages). Guest license files are in /usr/share/licenses. If you share a generated disk, the redistribution conditions for its packages apply separately.

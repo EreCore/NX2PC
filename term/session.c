@@ -22,7 +22,7 @@ struct k_winsize { uint16_t row, col, xpixel, ypixel; };
 
 void nx2_set_hostname(void)
 {
-	char name[65] = "nx2linux";
+	char name[65] = "nx2pc";
 	int fd = (int)lkl_sys_open("/etc/hostname", LKL_O_RDONLY, 0);
 	if (fd >= 0) {
 		long n = lkl_sys_read(fd, name, sizeof(name) - 1);
@@ -32,7 +32,7 @@ void nx2_set_hostname(void)
 			name[strcspn(name, " \t\r\n")] = 0;
 		}
 		if (!name[0])
-			strcpy(name, "nx2linux");
+			strcpy(name, "nx2pc");
 	}
 	lkl_sys_sethostname(name, (int)strlen(name));
 }
@@ -77,9 +77,9 @@ int nx2_session_start(struct nx2_session *s, int cols, int rows, const char *she
 	char *argv[] = { "bash", "-c", script, NULL };
 	/* MALLOC_ARENA_MAX: see gfx/display.c (nx2_gfx_launch) */
 	char *envp[] = { "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin", "HOME=/root", "TERM=xterm-256color", "MALLOC_ARENA_MAX=2",
-			 "COLORTERM=truecolor", "USER=root", "LOGNAME=root", "SHELL=/usr/bin/bash",
+			 "COLORTERM=truecolor", "LANG=en_US.UTF-8", "USER=root", "LOGNAME=root", "SHELL=/usr/bin/bash",
 			 "NX2LINUX=" NX2_VERSION, NULL };
-	s->pid = nx2_spawn("/usr/bin/bash", argv, envp);
+	s->pid = nx2_spawn_session("/usr/bin/bash", argv, envp);
 	if (s->pid < 0) {
 		NX2_LOGE(PROC, 8102, "terminal: shell start: %ld", s->pid);
 		lkl_sys_close(s->master);
@@ -148,22 +148,32 @@ int nx2_session_poll(struct nx2_session *s)
 
 void nx2_session_stop(struct nx2_session *s, int wait_ms)
 {
-	if (s->pid > 0 && !s->ended) {
+	if (s->pid > 0) {
 		/* as a closed terminal: the session leader (and with it its jobs)
 		 * gets SIGHUP; bash saves its history on SIGHUP */
-		lkl_sys_kill((int)s->pid, 1);
-		lkl_sys_kill((int)s->pid, 18);   /* SIGCONT, in case it was stopped */
-		for (int t = 0; t < wait_ms && !nx2_session_poll(s); t += 20) {
+		if (!s->ended) {
+			lkl_sys_kill((int)s->pid, 1);
+			lkl_sys_kill((int)s->pid, 18);
+		}   /* SIGCONT, in case it was stopped */
+		/* A job in another process group may still be inside exec when
+		 * bash exits. Track descendants as in nx2_gfx_stop, including
+		 * threads that have not yet published their guest PID. */
+		int hung_up = 0;
+		for (int t = 0; t < wait_ms + 2000; t += 20) {
+			nx2_session_poll(s);
+			nx2_reap_orphans();
+			nx2_reap_threads();
+			int sig = t >= wait_ms ? 9 : (s->ended && !hung_up ? 1 : 0);
+			int alive = nx2_signal_session((int)s->pid, sig);
+			if (s->ended && !alive && !nx2_session_pending((int)s->pid))
+				break;
+			if (sig == 1 && alive)
+				hung_up = 1;
+			if (sig == 9 && t - wait_ms < 20 && alive)
+				NX2_LOGW(PROC, 8105, "terminal: SIGKILL to remaining jobs of session %ld", s->pid);
 			char tmp[512];
 			nx2_session_read(s, tmp, sizeof(tmp));   /* keep the pty drained */
 			nx2h_sleep_ns(20000000);
-		}
-		if (!s->ended) {
-			NX2_LOGW(PROC, 8105, "terminal: shell did not end after SIGHUP, SIGKILL to session %ld", s->pid);
-			lkl_sys_kill(-(int)s->pid, 9);
-			lkl_sys_kill((int)s->pid, 9);
-			for (int t = 0; t < 2000 && !nx2_session_poll(s); t += 20)
-				nx2h_sleep_ns(20000000);
 		}
 	}
 	if (s->master >= 0) {

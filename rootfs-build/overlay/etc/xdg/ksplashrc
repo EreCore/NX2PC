@@ -1,4 +1,4 @@
-# NX2Linux: no splash screen while rendering is software-only (it is a QML
+# NX2PC: no splash screen while rendering is software-only (it is a QML
 # scene of its own that delays the desktop); System Settings can turn it on.
 [KSplash]
 Engine=none

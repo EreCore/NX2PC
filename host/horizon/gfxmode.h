@@ -9,4 +9,7 @@
  * *exit_requested set). -1: no display/input devices in the guest. */
 int nx2_gfxmode_run(PadState *pad, Framebuffer *fb, const char *title, const char *command, int kb_layout,
 		    int *exit_requested);
+/* Called by the terminal loop. On final shutdown all guests have already
+ * been joined, so no session polls or signals are needed. */
+int nx2_gfxmode_pending(int drained);
 #endif

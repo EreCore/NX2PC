@@ -10,7 +10,7 @@
  * Limit: a signal reaches a thread at its next system call (or while it
  * waits in one). A thread that computes without system calls is not
  * interrupted (Horizon offers no way to stop another thread of the process
- * for certain).
+ * for certain; see docs/ARCHITEKTUR.md R8).
  */
 #include <stdio.h>
 #include <string.h>
@@ -141,9 +141,10 @@ static int default_terminates(int sig, int *core, int *stop)
 
 /* The signal return trampoline. On arm64 glibc does not set sa_restorer: the
  * kernel returns from handlers through __kernel_rt_sigreturn in the vDSO.
- * NX2Linux maps one such stub for every process (pure code, nothing to
+ * NX2PC maps one such stub for every process (pure code, nothing to
  * keep per process): mov x8, #139 ; svc #0 -> rt_sigreturn. */
 static uint64_t sigtramp;
+static void *sigtramp_stage;
 static struct nx2_mutex sigtramp_lock;
 
 static uint64_t map_sigtramp(void)
@@ -176,7 +177,23 @@ static uint64_t map_sigtramp(void)
 		NX2_LOGE(SIG, 7020, "signal return stub not mapped");
 		return 0;
 	}
+	sigtramp_stage = st;
 	return dst;
+}
+
+/* The process-wide signal return stub must outlive the last guest. */
+void nx2_sigtramp_close(void)
+{
+	if (!sigtramp)
+		return;
+	if (nx2h_image_unmap(sigtramp, sigtramp_stage, 4096)) {
+		NX2_LOGE(SIG, 7021, "cannot unmap signal trampoline");
+		return;
+	}
+	nx2h_stage_free(sigtramp_stage, 4096);
+	nx2_va_free(NX2_VA_IMAGE, sigtramp, 4096);
+	sigtramp = 0;
+	sigtramp_stage = NULL;
 }
 
 uint64_t nx2_sigtramp(void)
@@ -239,6 +256,23 @@ static void enter_handler(struct nx2_thread *t, int sig, const uint8_t *info, co
 		 t->proc->pid, sig, (unsigned long long)ka->handler, (unsigned long long)sp,
 		 (unsigned long long)fr->uc.mc.pc, (unsigned long long)t->f.resume, (unsigned long long)restorer);
 	t->frame_replaced = 1;
+}
+
+/* The calling thread is the last one of a process that ends: takes the
+ * SIGKILL off its queue, as get_signal() does before do_exit(). The kernel
+ * gives it to every thread that is still there when the process ends, and
+ * while it is pending each write to a file breaks off with -EINTR: what the
+ * program had changed in its shared file mappings did not reach the file. */
+void nx2_signal_ending(struct nx2_thread *t)
+{
+	if (!t->kflags || !(*t->kflags & (1UL << 2)))
+		return;
+	uint8_t info[128];
+	struct ksigaction ka;
+	uint64_t all = ~0ULL, old;
+	long b[6] = { (long)info, (long)&ka, 0, 0, 0, 0 };
+	sigprocmask(2 /* SIG_SETMASK */, &all, &old);   /* no other signal comes first */
+	lkl_syscall(NX2K_SYS_SIGNAL_DEQUEUE, b);
 }
 
 /* Called after every system call. Returns the value for x0. */

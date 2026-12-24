@@ -12,40 +12,35 @@ struct okey {
 	int usage;             /* K_USAGE */
 	int width;             /* in key units */
 	const char *name;      /* label of special keys */
-	const char *us[2];    /* US overrides for the normal and shift layers */
 };
 
-#define C(a, b, c)    { .kind = K_CHAR, .lab = { a, b, c }, .width = 1 }
-#define D(a, b, c, u, v) { .kind = K_CHAR, .lab = { a, b, c }, .width = 1, .us = { u, v } }
-#define U(u, n, w)    { .kind = K_USAGE, .usage = u, .width = w, .name = n }
-#define S(k, n, w)    { .kind = k, .width = w, .name = n }
+#define C(a, b, c) { K_CHAR, { a, b, c }, 0, 1, NULL }
+#define U(u, n, w) { K_USAGE, { NULL, NULL, NULL }, u, w, n }
+#define S(k, n, w) { k, { NULL, NULL, NULL }, 0, w, n }
 
 static const struct okey row0[] = {
-	U(NX2K_ESC, "Esc", 1), C("1", "!", "F1"), D("2", "\"", "²", "2", "@"), D("3", "§", "³", "3", "#"),
-	C("4", "$", "¼"), C("5", "%", "½"), D("6", "&", "#", "6", "^"), D("7", "/", "{", "7", "&"),
-	D("8", "(", "[", "8", "*"), D("9", ")", "]", "9", "("), D("0", "=", "}", "0", ")"),
-	D("ß", "?", "\\", "-", "_"), D("´", "`", "…", "=", "+"), U(NX2K_BACKSPACE, "<-", 1),
+	U(NX2K_ESC, "Esc", 1), C("1", "!", "F1"), C("2", "@", "²"), C("3", "#", "³"), C("4", "$", "¼"), C("5", "%", "½"),
+	C("6", "^", "#"), C("7", "&", "{"), C("8", "*", "["), C("9", "(", "]"), C("0", ")", "}"), C("-", "_", "\\"),
+	C("=", "+", "="), U(NX2K_BACKSPACE, "Back", 1),
 };
 static const struct okey row1[] = {
 	U(NX2K_TAB, "Tab", 1), C("q", "Q", "@"), C("w", "W", "~"), C("e", "E", "€"), C("r", "R", "`"), C("t", "T", "^"),
-	D("z", "Z", "'", "y", "Y"), C("u", "U", "\""), C("i", "I", "|"), C("o", "O", "<"), C("p", "P", ">"),
-	D("ü", "Ü", "°", "[", "{"), D("+", "*", "~", "]", "}"), U(NX2K_DELETE, "Del", 1),
+	C("y", "Y", "'"), C("u", "U", "\""), C("i", "I", "|"), C("o", "O", "<"), C("p", "P", ">"), C("[", "{", "°"),
+	C("]", "}", "~"), U(NX2K_DELETE, "Del", 1),
 };
 static const struct okey row2[] = {
 	S(K_CTRL, "Ctrl", 1), C("a", "A", "!"), C("s", "S", "$"), C("d", "D", "%"), C("f", "F", "&"), C("g", "G", "*"),
-	C("h", "H", "("), C("j", "J", ")"), C("k", "K", "-"), C("l", "L", "_"),
-	D("ö", "Ö", "=", ";", ":"), D("ä", "Ä", "+", "'", "\""), D("#", "'", ";", "\\", "|"),
-	U(NX2K_ENTER, "Enter", 1),
+	C("h", "H", "("), C("j", "J", ")"), C("k", "K", "-"), C("l", "L", "_"), C(";", ":", "="), C("'", "\"", "+"),
+	C("\\", "|", ";"), U(NX2K_ENTER, "Enter", 1),
 };
 static const struct okey row3[] = {
-	S(K_SHIFT, "Shift", 1), D("<", ">", "|", "`", "~"), D("y", "Y", "µ", "z", "Z"), C("x", "X", "÷"),
-	C("c", "C", "©"), C("v", "V", "\\"), C("b", "B", "{"), C("n", "N", "}"), C("m", "M", "["),
-	D(",", ";", "]", ",", "<"), D(".", ":", "…", ".", ">"), D("-", "_", "·", "/", "?"),
+	S(K_SHIFT, "Shift", 1), C("\x60", "~", "|"), C("z", "Z", "µ"), C("x", "X", "÷"), C("c", "C", "©"), C("v", "V", "\\"),
+	C("b", "B", "{"), C("n", "N", "}"), C("m", "M", "["), C(",", "<", "]"), C(".", ">", "…"), C("/", "?", "·"),
 	U(NX2K_HOME, "Home", 1), U(NX2K_UP, "↑", 1),
 };
 static const struct okey row4[] = {
 	S(K_SYM, "Sym", 1), S(K_ALT, "Alt", 1), U(NX2K_PAGEUP, "PgUp", 1), C(" ", " ", " "), U(NX2K_PAGEDOWN, "PgDn", 1),
-	U(NX2K_END, "End", 1), U(NX2K_LEFT, "←", 1), U(NX2K_DOWN, "↓", 1), U(NX2K_RIGHT, "→", 1), S(K_HIDE, "X", 1),
+	U(NX2K_END, "End", 1), U(NX2K_LEFT, "←", 1), U(NX2K_DOWN, "↓", 1), U(NX2K_RIGHT, "→", 1), S(K_HIDE, "Hide", 1),
 };
 
 static const struct { const struct okey *k; int n; } rows[5] = {
@@ -68,7 +63,6 @@ void nx2_osk_init(struct nx2_osk *k)
 	memset(k, 0, sizeof(*k));
 	k->row = 2;
 	k->col = 1;
-	k->layout = NX2_LAYOUT_US;
 }
 
 void nx2_osk_layout(struct nx2_osk *k, int sw, int sh)
@@ -116,16 +110,6 @@ static unsigned utf8_cp(const char *s)
 	return (p[0] & 0x0fu) << 12 | (p[1] & 0x3fu) << 6 | (p[2] & 0x3f);
 }
 
-static const char *character_label(const struct nx2_osk *k, const struct okey *key)
-{
-	if (k->sym)
-		return key->lab[2];
-	int shift = k->shift || k->caps;
-	if (k->layout == NX2_LAYOUT_US && key->us[shift])
-		return key->us[shift];
-	return key->lab[shift];
-}
-
 int nx2_osk_press(struct nx2_osk *k, int app_cursor, char *out)
 {
 	const struct okey *key = &rows[k->row].k[k->col];
@@ -145,12 +129,12 @@ int nx2_osk_press(struct nx2_osk *k, int app_cursor, char *out)
 	case K_ALT: k->alt = !k->alt; return 0;
 	case K_HIDE: return -1;
 	case K_USAGE:
-		n = nx2_key_bytes(key->usage, mods | (k->shift ? NX2KM_SHIFT : 0), k->layout, app_cursor, out);
+		n = nx2_key_bytes(key->usage, mods | (k->shift ? NX2KM_SHIFT : 0), NX2_LAYOUT_US, app_cursor, out);
 		break;
 	case K_CHAR: {
-		const char *lab = character_label(k, key);
+		const char *lab = key->lab[k->sym ? 2 : k->shift ? 1 : 0];
 		if (k->sym && !strcmp(lab, "F1"))
-			n = nx2_key_bytes(NX2K_F1, 0, k->layout, app_cursor, out);
+			n = nx2_key_bytes(NX2K_F1, 0, NX2_LAYOUT_US, app_cursor, out);
 		else
 			n = nx2_char_bytes(utf8_cp(lab), mods, out);
 		break;
@@ -190,7 +174,7 @@ void nx2_osk_draw(const struct nx2_osk *k, const struct nx2_canvas *c, const str
 				 (key->kind == K_CTRL && k->ctrl) || (key->kind == K_ALT && k->alt);
 			uint32_t bg = sel ? 0x3d7ad6 : on ? 0x5a6a2a : key->kind == K_CHAR ? 0x2a2e35 : 0x1f2329;
 			nx2_fill_rect(c, x, y, w, h, bg);
-			const char *lab = key->kind == K_CHAR ? character_label(k, key) : key->name;
+			const char *lab = key->kind == K_CHAR ? key->lab[k->sym ? 2 : (k->shift || k->caps) ? 1 : 0] : key->name;
 			if (key->kind == K_SHIFT && k->caps)
 				lab = "SHIFT";
 			if (key->kind == K_CHAR && !strcmp(lab, " "))

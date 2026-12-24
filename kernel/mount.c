@@ -2,17 +2,14 @@
  * Mounting the root disk, shared by the console (host/horizon/main.c) and
  * the sandbox (rt/tests/nx2run.c) so both run the same path.
  *
- * 0.2.3 on the console (Civ VII, 21.01 console clock, 3 of 3 starts): the
- * kernel found vda (16777216 sectors), lkl_mount_dev made /dev/0000fe00
- * (254:0) and mount said "Can't open blockdev", -ENXIO. The same disk
- * (copied from the card) mounts in the sandbox, e2fsck -n finds it clean.
- * ENXIO there means the block layer did not find 254:0 or found the disk
- * not live. So: the usual way first; then the node the kernel made itself
- * (devtmpfs /dev/vda), and if that fails too everything that tells which
- * of the two it was goes to the log.
+ * The disk is mounted from the node that the kernel makes for it itself
+ * (devtmpfs /dev/vda). LKL's own lkl_mount_dev() is not used: on the console
+ * the kernel refused the node it makes ("Can't open blockdev", -ENXIO, 0.2.3
+ * in Civ VII), and since the disk is a device of ours (vblk.c) it does not
+ * find it at all (-ENOENT). If the mount fails, everything that tells whether
+ * the block layer knows the disk and can read it goes to the log.
  */
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include <lkl.h>
@@ -58,48 +55,68 @@ static void probe_node(const char *node)
 		 n >= 0x43a ? sb[0x439] : 0, n >= 0x43a ? sb[0x438] : 0);
 }
 
-static void diagnose(int disk_id, long first, long second)
+static void diagnose(long error)
 {
-	uint32_t dev = 0;
-	long g = lkl_get_virtio_blkdev(disk_id, 0, &dev);
-	NX2_LOGE(BLK, 11034, "root disk not mounted: mount %ld, devtmpfs mount %ld; sysfs device %ld -> %u:%u", first,
-		 second, g, (unsigned)(dev >> 8) & 0xfff, (unsigned)((dev & 0xff) | ((dev >> 12) & 0xfff00)));
+	NX2_LOGE(BLK, 11034, "root disk not mounted: %ld", error);
 	if (lkl_mount_fs("proc") >= 0)
 		log_file("/proc/partitions");
-	log_file("/sysfs/block/vda/dev");
-	log_file("/sysfs/block/vda/size");
-	log_file("/sysfs/block/vda/stat");
-	log_file("/sysfs/block/vda/ro");
+	if (lkl_mount_fs("sysfs") >= 0) {
+		log_file("/sysfs/block/vda/dev");
+		log_file("/sysfs/block/vda/size");
+		log_file("/sysfs/block/vda/stat");
+		log_file("/sysfs/block/vda/ro");
+	}
 	probe_node("/kdevtmpfs/vda");
 }
 
-long nx2k_mount_root(int disk_id, char *mnt, unsigned mnt_len)
+#define VDA "/kdevtmpfs/vda"
+
+/* Unmounts for good. For a thread of the kernel, as ours is one, umount only
+ * leaves the rest to a work item; a mount right after it gets the same ext4
+ * instance back. Nobody can open the device for himself alone before that is
+ * gone. */
+static long unmount_vda(void)
 {
-	/* NX2_ROOT_VIA_DEVTMPFS=1: the second way only (tests it in the sandbox) */
-	long r = getenv("NX2_ROOT_VIA_DEVTMPFS") ? -LKL_ENXIO
-					       : lkl_mount_dev((unsigned)disk_id, 0, "ext4", 0, NULL, mnt, mnt_len);
-	if (r >= 0) {
-		nx2k_overlay_apply(mnt);
-		return r;
+	long r = lkl_sys_umount("/mnt/vda", 0);
+	for (int i = 0; r >= 0 && i < 1000; i++) {
+		long fd = lkl_sys_open(VDA, LKL_O_RDONLY | LKL_O_EXCL | LKL_O_CLOEXEC, 0);
+		if (fd >= 0)
+			return lkl_sys_close((unsigned)fd);
+		if (fd != -LKL_EBUSY)
+			return fd;
+		nx2h_sleep_ns(5000000);
 	}
-	NX2_LOGW(BLK, 11035, "root disk: lkl_mount_dev %ld, trying the kernel's own node /dev/vda", r);
-	/* the kernel's own node for the disk, from devtmpfs */
-	long s = lkl_sys_mkdir("/kdevtmpfs", 0755);
-	if (s >= 0 || s == -LKL_EEXIST)
-		s = lkl_sys_mount("devtmpfs", "/kdevtmpfs", "devtmpfs", 0, NULL);
-	if (s >= 0 || s == -LKL_EBUSY) {
+	return r < 0 ? r : -LKL_EBUSY;
+}
+
+long nx2k_mount_root(char *mnt, unsigned mnt_len)
+{
+	int may_grow = 1;
+	long r = lkl_sys_mkdir("/kdevtmpfs", 0755);
+	if (r >= 0 || r == -LKL_EEXIST)
+		r = lkl_sys_mount("devtmpfs", "/kdevtmpfs", "devtmpfs", 0, NULL);
+	if (r >= 0 || r == -LKL_EBUSY) {
 		lkl_sys_mkdir("/mnt", 0700);
 		lkl_sys_mkdir("/mnt/vda", 0700);
-		s = lkl_sys_mount("/kdevtmpfs/vda", "/mnt/vda", "ext4", 0, NULL);
-		if (s >= 0) {
-			snprintf(mnt, mnt_len, "/mnt/vda");
-			NX2_LOGI(BLK, 11036, "root disk mounted from /dev/vda (devtmpfs)");
-			nx2k_overlay_apply(mnt);
-			return 0;
+		r = lkl_sys_mount(VDA, "/mnt/vda", "ext4", 0, NULL);
+		if (r >= 0 && nx2k_disk_grown_by_journal(VDA)) {
+			long u = unmount_vda();
+			long again = lkl_sys_mount(VDA, "/mnt/vda", "ext4", 0, NULL);
+			if (again != -LKL_EBUSY)   /* EBUSY: it is still mounted there */
+				r = again;
+			may_grow = u >= 0;
+			NX2_LOGI(BLK, 11038, "the last start ended while the disk grew: mounted again (%ld, %ld)", u, again);
 		}
 	}
-	diagnose(disk_id, r, s);
-	return r;
+	if (r < 0) {
+		diagnose(r);
+		return r;
+	}
+	snprintf(mnt, mnt_len, "/mnt/vda");
+	NX2_LOGI(BLK, 11036, "root disk mounted from /dev/vda (devtmpfs)");
+	nx2k_disk_prepare(mnt, VDA, may_grow);
+	nx2k_overlay_apply(mnt);
+	return 0;
 }
 
 /* What udev and systemd would add to devtmpfs' nodes: /dev/fd and the std

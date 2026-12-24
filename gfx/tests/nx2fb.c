@@ -18,6 +18,107 @@
 #include "nx2kernel.h"
 #include "nx2blk.h"
 #include "gfx.h"
+#include "frames.h"
+#include "tests/metrics.h"
+#include "nx2sim.h"
+#include "hud.h"
+#include "nx2hud.h"
+
+#define NS 1000000000ULL
+static struct frame_window window;
+static uint64_t window_at, window_seconds;
+static int after_ui, active;
+static FILE *metrics;
+static struct nx2_blk *disk_handle;
+
+/* Performance overlay as on the console (NX2FB_HUD=<mode 0-3>): the same
+ * gfx/hud.c text and drawing, drawn into every saved picture. */
+static struct nx2_hud hud;
+static struct nx2_hud_sample hud_sample;
+
+static void on_flip(uint64_t ns)
+{
+	frame_add(&window, ns);
+	if (hud.mode)
+		nx2_hud_frame(&hud, ns, 0);
+}
+
+static void hud_tick(uint64_t now)
+{
+	int mode = nx2_hud_mode();
+	if (!nx2_hud_due(&hud, mode, now))
+		return;
+	struct nx2h_stats st;
+	nx2h_stats(&st);
+	hud_sample.uptime_s = nx2k_mono_ns() / NS;
+	hud_sample.used = st.mem_used;
+	hud_sample.available = st.mem_free;
+	hud_sample.cpu = nx2h_hud_cpu(now, mode == HUD_EXTENDED ? hud_sample.per_core : NULL);
+	hud_sample.kms = 1;
+	hud_sample.egl = 0;
+	hud_sample.cores = nx2h_info()->cores;
+	hud_sample.threads = nx2_live_counts(&hud_sample.processes);
+	hud_sample.audio_hz = nx2h_hud_audio();
+	hud_sample.network = nx2h_hud_network();
+	nx2_hud_update(&hud, &hud_sample, now);
+}
+
+static void hud_draw(uint32_t *pixels)
+{
+	struct nx2_canvas c = { pixels, NX2_GFX_W, NX2_GFX_W, NX2_GFX_H };
+	nx2_hud_draw(&hud, &c, 8);
+}
+
+static void observe(uint64_t origin)
+{
+	window.start = origin + window_at * NS;
+	window.end = window.start + window_seconds * NS;
+	nx2k_observe_flips(on_flip);
+}
+
+static void summary(FILE *out, uint64_t start, uint64_t first, uint64_t ui)
+{
+	fprintf(out, "{\"first_ms\":%.3f,\"ui_ms\":%.3f,\"window_start_ms\":%.3f,",
+		first ? (first - start) / 1e6 : -1, ui ? (ui - start) / 1e6 : -1,
+		window.start ? (window.start - start) / 1e6 : -1);
+	frame_summary(&window, out);
+	fputs("}\n", out);
+}
+
+static int compose(uint32_t *pixels)
+{
+	uint64_t t = nx2h_monotonic_ns();
+	int rc = nx2_gfx_compose(pixels, NX2_GFX_W, 0);
+	nx2_load.compose_ns += nx2h_monotonic_ns() - t;
+	return rc;
+}
+
+/* Sparse text in Konsole can have very few distinct colours. In that case
+ * use an explicit guest readiness marker, plus the first visible picture. */
+static int interface_ready(uint32_t *pixels, const char *marker)
+{
+	if (marker) {
+		struct lkl_stat st;
+		return lkl_sys_stat(marker, &st) == 0 && st.st_size > 0;
+	}
+	if (!pixels || compose(pixels) < 0)
+		return 0;
+	/* Text and icons give >=64 colours on a 160x90 grid. */
+	uint32_t seen[64];
+	int n = 0;
+	for (int y = 4; y < NX2_GFX_H; y += 8)
+		for (int x = 4; x < NX2_GFX_W; x += 8) {
+			uint32_t v = pixels[(size_t)y * NX2_GFX_W + x] & 0xffffff;
+			int k = 0;
+			while (k < n && seen[k] != v)
+				k++;
+			if (k == n)
+				seen[n++] = v;
+			if (n == 64)
+				return 1;
+		}
+	return 0;
+}
 
 /* US key positions for the test's typed text */
 static int us_key(char c, int *shift)
@@ -84,10 +185,11 @@ static void script_parse(const char *s)
 static void save_ppm(const char *file)
 {
 	uint32_t *b = malloc((size_t)NX2_GFX_W * NX2_GFX_H * 4);
-	if (!b || nx2_gfx_compose(b, NX2_GFX_W, 0) < 0) {
+	if (!b || compose(b) < 0) {
 		free(b);
 		return;
 	}
+	hud_draw(b);
 	FILE *f = fopen(file, "wb");
 	if (f) {
 		fprintf(f, "P6\n%u %u\n255\n", NX2_GFX_W, NX2_GFX_H);
@@ -174,6 +276,8 @@ static void must(long r, const char *what)
 
 static int run_picture(const char *command, int secs, const char *picture, int pipe_in, struct nx2h_stats baseline);
 
+static int close_pending;
+
 int main(int argc, char **argv)
 {
 	if (argc < 4)
@@ -183,12 +287,23 @@ int main(int argc, char **argv)
 	int repeat = repeat_env ? atoi(repeat_env) : 1;
 	if (secs < 1 || repeat < 1 || repeat > 10)
 		return 2;
+	after_ui = getenv("NX2FB_AFTER_UI") != NULL;
+	active = getenv("NX2FB_ACTIVE") != NULL;
+	if (nx2sim_parameter("NX2FB_METRICS_AT", secs - 1, &window_at))
+		return 2;
+	window_seconds = secs - window_at;
+	if (nx2sim_parameter("NX2FB_METRICS_SECONDS", window_seconds, &window_seconds) ||
+	    !window_seconds || (after_ui && window_at + window_seconds >= (uint64_t)secs) ||
+	    (getenv("NX2FB_READY_ON_CHECK") && !getenv("NX2FB_CHECK"))) {
+		fprintf(stderr, "nx2fb: invalid window or missing NX2FB_CHECK\n");
+		return 2;
+	}
 	if (nx2h_init())
 		return 1;
 	extern int nx2_trace;
 	nx2_trace = getenv("NX2_TRACE") != NULL;
 	const struct nx2h_info *hi = nx2h_info();
-	struct nx2diag_options o = { .directory = nx2h_diag_dir(), .app = "NX2Linux", .version = NX2_VERSION,
+	struct nx2diag_options o = { .directory = nx2h_diag_dir(), .app = "NX2PC", .version = NX2_VERSION,
 				     .build_id = NX2_BUILD_ID, .host_title = hi->host_title, .min_level = 0 };
 	nx2diag_open(&o, NULL);
 	nx2_va_init(hi->data_lo, hi->data_hi, hi->image_lo, hi->image_hi);
@@ -197,10 +312,12 @@ int main(int argc, char **argv)
 	struct nx2_blk *b = nx2_blk_open(disk, 0);
 	if (!b)
 		return 1;
-	int id = nx2_blk_add(b);
-	must(nx2k_start(!strcmp(hi->profile, "civ7") ? (128ULL << 20) : (256ULL << 20), NULL), "kernel");
+	disk_handle = b;
+	must(nx2_blk_add(b), "disk add");
+	must(nx2k_start(!strcmp(hi->profile, "civ7") ? (128ULL << 20) :
+			hi->mem_avail_at_start >= (6144ULL << 20) ? (512ULL << 20) : (256ULL << 20), NULL), "kernel");
 	char mnt[64];
-	must(nx2k_mount_root(id, mnt, sizeof(mnt)), "mount");
+	must(nx2k_mount_root(mnt, sizeof(mnt)), "mount");
 	must(lkl_sys_chroot(mnt), "chroot");
 	lkl_sys_chdir("/");
 	lkl_sys_mount("proc", "/proc", "proc", 0, NULL);
@@ -211,6 +328,10 @@ int main(int argc, char **argv)
 	nx2k_dev_setup();
 	lkl_sys_mount("tmpfs", "/tmp", "tmpfs", 0, NULL);
 	lkl_sys_mount("tmpfs", "/run", "tmpfs", 0, NULL);
+	if (getenv("NX2FB_NET")) {
+		must(nx2k_net_start(), "network");
+		nx2k_net_guest_config();
+	}
 	lkl_sys_mkdir("/run/user", 0755);
 	lkl_sys_mkdir("/run/user/0", 0700);
 	int out[2];
@@ -220,6 +341,7 @@ int main(int argc, char **argv)
 	lkl_sys_dup3(out[1], 1, 0);
 	lkl_sys_dup3(out[1], 2, 0);
 	lkl_sys_close(out[1]);
+	nx2k_disk_grow_start();
 	struct { uint64_t h, f, m; } dfl = { 0, 0, 0 };
 	long sa[6] = { 17, (long)&dfl, 0, 8, 0, 0 };
 	lkl_syscall(134, sa);
@@ -227,7 +349,16 @@ int main(int argc, char **argv)
 	 * run. Include it in the baseline for per-session accounting. */
 	nx2_sigtramp();
 	int result = 0;
-	for (int i = 0; i < repeat; i++) {
+	const char *json = getenv("NX2FB_METRICS_JSON");
+	if (json) {
+		metrics = fopen(json, "w");
+		if (!metrics) {
+			perror(json);
+			result = 1;
+		} else if (repeat > 1)
+			fputs("[\n", metrics);
+	}
+	for (int i = 0; (!json || metrics) && i < repeat; i++) {
 		char picture[PATH_MAX];
 		if (repeat > 1) {
 			if (snprintf(picture, sizeof(picture), "%s.%d.ppm", argv[3], i + 1) >= (int)sizeof(picture)) {
@@ -239,19 +370,48 @@ int main(int argc, char **argv)
 		struct nx2h_stats baseline;
 		nx2h_stats(&baseline);
 		nx2h_report("nx2fb before session");
-		if (run_picture(argv[1], secs, repeat > 1 ? picture : argv[3], out[0], baseline))
+		nx2_test_metrics(b, "before");
+		if (run_picture(argv[1], secs, repeat > 1 ? picture : argv[3], out[0], baseline)) {
+			result = 1;
+			break;
+		}
+	}
+	if (metrics) {
+		if (repeat > 1)
+			fputs("]\n", metrics);
+		if (ferror(metrics))
+			result = 1;
+		if (fclose(metrics))
 			result = 1;
 	}
 	lkl_sys_kill(-1, 9);
 	nx2_reap_orphans();
 	lkl_sys_close(out[0]);
+	nx2k_disk_grow_stop();
+	if (nx2_guest_drain(5000)) {
+		nx2_dump_threads("nx2fb drain");
+		nx2diag_flush(1);
+		return 1;
+	}
+	if (close_pending)
+		nx2_gfx_close();
 	lkl_sys_sync();
 	long ro = lkl_sys_mount(NULL, "/", NULL, LKL_MS_REMOUNT | LKL_MS_RDONLY, NULL);
 	if (ro) {
 		fprintf(stderr, "nx2fb: remount / read-only failed: %ld\n", ro);
 		result = 1;
 	}
+	nx2_sigtramp_close();
+	struct nx2_mn_stats pool;
+	nx2_mn_stats(&pool);
+	if (pool.active_guest || pool.parked_now || pool.pool_workers) {
+		fprintf(stderr, "nx2fb: pool not empty after shutdown\n");
+		result = 1;
+	}
+	nx2_image_cache_clear();
 	nx2k_stop();
+	nx2_test_metrics(b, "end");
+	nx2_blk_close(b);
 	nx2diag_close("nx2fb");
 	return result;
 }
@@ -265,12 +425,25 @@ static int run_picture(const char *command, int secs, const char *picture, int p
 	fprintf(stderr, "nx2fb: input %s %s\n", nx2_input_keyboard_node(), nx2_input_pointer_node());
 	const char *layout = getenv("NX2FB_LAYOUT") ? getenv("NX2FB_LAYOUT") : "us";
 	const char *check_file = getenv("NX2FB_CHECK");
+	const char *marker = getenv("NX2FB_READY_ON_CHECK") ? check_file : NULL;
 	if (check_file)
 		lkl_sys_unlink(check_file);
+	/* a session before this one may have left its last KMS picture on the
+	 * scanout: only an update after the start counts (second session of
+	 * NX2FB_REPEAT) */
+	struct nx2k_scanout so0;
+	nx2k_scanout_acquire(&so0);
+	nx2k_scanout_release();
+	const unsigned long seq0 = so0.seq;
+	const int stale = so0.vaddr != NULL;
 	uint64_t t0 = nx2h_monotonic_ns();
+	memset(&window, 0, sizeof(window));
+	if (!after_ui)
+		observe(t0);
 	long pid = nx2_gfx_launch(command, layout, 1);   /* fd 1 is the pipe */
 	fprintf(stderr, "nx2fb: %s pid %ld\n", command, pid);
 	if (pid <= 0) {
+		nx2k_observe_flips(NULL);
 		nx2_gfx_close();
 		return 1;
 	}
@@ -288,6 +461,7 @@ static int run_picture(const char *command, int secs, const char *picture, int p
 	int ended = 0;
 	uint64_t first_pic = 0, ui_seen = 0;   /* when the program first drew / drew its interface */
 	uint32_t *ui_buf = malloc((size_t)NX2_GFX_W * NX2_GFX_H * 4);
+	int action = 0, hud_started = 0;
 	while (nx2h_monotonic_ns() - t0 < (uint64_t)secs * 1000000000ULL) {
 		long n;
 		while ((n = lkl_sys_read(pipe_in, buf, sizeof(buf) - 1)) > 0) {
@@ -302,27 +476,47 @@ static int run_picture(const char *command, int secs, const char *picture, int p
 		}
 		nx2_reap_orphans();
 		nx2_reap_threads();
-		if (!first_pic && nx2_gfx_has_picture()) {
+		int fresh = 1;
+		if (stale) {
+			struct nx2k_scanout sn;
+			nx2k_scanout_acquire(&sn);
+			fresh = sn.seq != seq0;
+			nx2k_scanout_release();
+		}
+		if (fresh && !first_pic && nx2_gfx_has_picture()) {
 			first_pic = nx2h_monotonic_ns();
 			fprintf(stderr, "nx2fb: first picture after %.1f s\n", (first_pic - t0) / 1e9);
+			hud_sample.first = 1;
+			hud_sample.first_ms = (first_pic - t0) / 1000000ULL;
 		}
-		/* start-up time: the picture shows a drawn interface (text and icons
-		 * give >= 64 colours on a 160x90 grid; an empty window has 1-3) */
-		if (!ui_seen && ui_buf && nx2_gfx_compose(ui_buf, NX2_GFX_W, 0) >= 0) {
-			uint32_t seen[64];
-			int n = 0;
-			for (int y = 4; y < NX2_GFX_H && n < 64; y += 8)
-				for (int x = 4; x < NX2_GFX_W && n < 64; x += 8) {
-					uint32_t v = ui_buf[(size_t)y * NX2_GFX_W + x] & 0xffffff;
-					int k = 0;
-					while (k < n && seen[k] != v)
-						k++;
-					if (k == n)
-						seen[n++] = v;
+		if (fresh && !ui_seen && (!marker || first_pic) && interface_ready(ui_buf, marker)) {
+			ui_seen = nx2h_monotonic_ns();
+			if (after_ui)
+				observe(ui_seen);
+			nx2_test_metrics(disk_handle, "ui");
+			if (getenv("NX2SIM_STATS"))
+				nx2_dump_memory("nx2fb ui", 0);
+			fprintf(stderr, "nx2fb: interface drawn after %.1f s\n", (ui_seen - t0) / 1e9);
+		}
+		uint64_t now = nx2h_monotonic_ns();
+		if (after_ui && ui_seen && now >= window.end)
+			break;
+		/* Alternate the Plasma launcher and Escape every three seconds.
+		 * Move across the launcher between toggles to exercise hover effects. */
+		if (active && window.start && now >= window.start && now < window.end) {
+			unsigned ms = (unsigned)((now - window.start) / 1000000);
+			if (ms >= (unsigned)action * 3000) {
+				if (action++ % 2 == 0) {
+					nx2_input_pointer(30, 690);
+					nx2_input_button(0, 1);
+					nx2h_sleep_ns(80000000);
+					nx2_input_button(0, 0);
+				} else {
+					nx2_input_key(1, 1);
+					nx2_input_key(1, 0);
 				}
-			if (n >= 64) {
-				ui_seen = nx2h_monotonic_ns();
-				fprintf(stderr, "nx2fb: interface drawn after %.1f s\n", (ui_seen - t0) / 1e9);
+			} else {
+				nx2_input_pointer(90 + ms / 8 % 280, 580 - ms / 6 % 320);
 			}
 		}
 		if (type && nx2h_monotonic_ns() - t0 > (uint64_t)type_at * 1000000000ULL) {
@@ -350,7 +544,7 @@ static int run_picture(const char *command, int secs, const char *picture, int p
 		if (getenv("NX2FB_PROBE") && probe_at &&
 		    nx2h_monotonic_ns() - t0 > (uint64_t)atoi(probe_at) * 1000000000ULL) {
 			char *pav[] = { "bash", "-c", getenv("NX2FB_PROBE"), NULL };
-			char *penv[] = { "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin", "HOME=/root", "LANG=C.UTF-8",
+			char *penv[] = { "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin", "HOME=/root", "LANG=en_US.UTF-8",
 					 "USER=root", "XDG_RUNTIME_DIR=/run/user/0", "TERM=dumb", NULL };
 			probe_pid = nx2_spawn_session("/usr/bin/bash", pav, penv);
 			fprintf(stderr, "nx2fb: probe pid %ld\n", probe_pid);
@@ -363,15 +557,38 @@ static int run_picture(const char *command, int secs, const char *picture, int p
 			nx2_dump_memory("nx2fb", 20);
 			dump_at = NULL;
 		}
-		nx2h_sleep_ns(200000000);
+		if (getenv("NX2FB_HUD")) {
+			if (!hud_started) {
+				nx2_hud_control((uint64_t)atoi(getenv("NX2FB_HUD")));
+				nx2k_observe_flips(on_flip);
+				hud_started = 1;
+			}
+			hud_tick(nx2h_monotonic_ns());
+		}
+		nx2h_sleep_ns(active && ui_seen ? 50000000 : 200000000);
 	}
+	nx2k_observe_flips(NULL);
+	uint64_t finish = nx2h_monotonic_ns();
+	if (finish < window.end)
+		window.end = finish;
+	fprintf(stderr, "nx2fb: KMS metrics ");
+	summary(stderr, t0, first_pic, ui_seen);
+	if (metrics) {
+		static int saved;
+		if (saved++)
+			fputs(",\n", metrics);
+		summary(metrics, t0, first_pic, ui_seen);
+	}
+	nx2_test_metrics(disk_handle, "picture");
 	unsigned pitch = NX2_GFX_W;
 	struct nx2k_scanout so;
 	nx2k_scanout_acquire(&so);
 	nx2k_scanout_release();
 	/* as the console shows it: primary plane at its position, cursor plane */
 	uint32_t *copy = malloc((size_t)NX2_GFX_W * NX2_GFX_H * 4);
-	int kms = copy ? nx2_gfx_compose(copy, NX2_GFX_W, 0) : -1;
+	int kms = copy ? compose(copy) : -1;
+	if (kms >= 0)
+		hud_draw(copy);
 	const uint32_t *px = kms >= 0 ? copy : NULL;
 	fprintf(stderr, "nx2fb: source %s, %lu KMS updates\n", kms == 1 ? "KMS scanout (nx2drm)" : "/dev/fb0", so.seq);
 	int colours = 0, nonblack = 0;
@@ -438,11 +655,20 @@ static int run_picture(const char *command, int secs, const char *picture, int p
 	nx2_dump_memory("nx2fb end", 20);
 	nx2h_report("nx2fb");
 	uint64_t s0 = nx2h_monotonic_ns();
-	int stop = nx2_gfx_stop(pid, 3000);
-	if (probe_pid > 0 && nx2_gfx_stop(probe_pid, 1500))
+	/* A probe runs in its own session. Close its clients while the
+	 * Wayland compositor and audio server still service requests. */
+	int stop = probe_pid > 0 ? nx2_gfx_stop(probe_pid, 3000, 3000 + 10000) : 0;
+	if (nx2_gfx_stop(pid, 3000, 3000 + 10000))
 		stop = -1;
 	fprintf(stderr, "nx2fb: program stopped in %.1f s\n", (nx2h_monotonic_ns() - s0) / 1e9);
-	nx2_gfx_close();
+	if (stop) {
+		close_pending = 1;
+	} else {
+		nx2_gfx_close();
+		/* as NX2PC at its end: contents kept for another program go too */
+		if (nx2_guest_drain(3000))
+			stop = -1;
+	}
 	nx2h_report("nx2fb after session");
 	struct nx2h_stats after;
 	nx2h_stats(&after);
@@ -451,5 +677,6 @@ static int run_picture(const char *command, int secs, const char *picture, int p
 	fprintf(stderr, "nx2fb: before/after: images %d/%d, backed memory %llu/%llu bytes, data %llu/%llu bytes\n",
 		baseline.image_maps, after.image_maps, (unsigned long long)baseline.mem_used,
 		(unsigned long long)after.mem_used, (unsigned long long)baseline.data_bytes, (unsigned long long)after.data_bytes);
-	return written && colours && checked && !ended && !stop && drained ? 0 : 1;
+	int complete = !after_ui || (ui_seen && finish >= window.start + window_seconds * NS);
+	return written && colours && checked && !ended && !stop && drained && complete ? 0 : 1;
 }

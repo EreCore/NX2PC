@@ -12,6 +12,7 @@
 #include <string.h>
 #include <lkl.h>
 
+#include "nx2flight.h"
 #include "../rt.h"
 #include "../sync/sync.h"
 #include "nx2diag.h"
@@ -19,7 +20,7 @@
 /* ---- host thread -> guest thread table (sim trampoline lookup) ---- */
 extern struct { uint64_t key; struct nx2_thread *t; } nx2_key_table[4096];
 static struct nx2_mutex key_lock;
-static int key_lock_ready;
+
 
 #ifdef NX2_SIM
 #include <unistd.h>
@@ -27,13 +28,32 @@ static int key_lock_ready;
 uint64_t nx2_host_key(void) { return (uint64_t)syscall(SYS_gettid); }
 #endif   /* Horizon: host/horizon/horizon.c */
 
+static void trace_start(struct nx2_thread *t, const struct nx2_proc *p, const char *path)
+{
+	const char *base = strrchr(path, '/');
+	t->trace = (struct nx2h_trace){ .pid = p->pid, .tid = t->tid, .sys_nr = -1, .vm_nr = -1 };
+	snprintf(t->trace.exe, sizeof(t->trace.exe), "%.47s", base ? base + 1 : path);
+#ifdef NX2_DEV_BUILD
+	if (__atomic_load_n(&nx2flight_on, __ATOMIC_RELAXED)) {
+		char msg[128], clean[128];
+		snprintf(msg, sizeof(msg), "task pid=%d tid=%d exe=%s", p->pid, t->tid, t->trace.exe);
+		nx2flight_note(nx2diag_sanitize(msg, clean, sizeof(clean)));
+	}
+#endif
+}
+
 void nx2_thread_register(struct nx2_thread *t)
 {
-	if (!key_lock_ready) {
-		nx2_mutex_init(&key_lock, 0);
-		key_lock_ready = 1;
-	}
+	if (!t->trace.tid)
+		trace_start(t, t->proc, t->proc->exe);
+	nx2h_thread_class(t->proc->urgent);
+	__atomic_store_n(&t->run_since, nx2h_monotonic_ns(), __ATOMIC_RELAXED);
+	nx2flight(NX2F_RUN, t->tid, (uint64_t)t->proc->pid);
+	nx2_fault_isolation_init();
+	t->in_guest = 0;
+	t->in_fault_recovery = 0;
 	t->host_key = nx2_host_key();
+	__atomic_store_n(&t->bound_host, nx2h_thread_self(), __ATOMIC_RELAXED);
 	nx2_mutex_lock(&key_lock);
 	for (uint64_t i = t->host_key & 4095;; i = (i + 1) & 4095) {
 		if (!nx2_key_table[i].key || nx2_key_table[i].key == t->host_key ||
@@ -48,6 +68,8 @@ void nx2_thread_register(struct nx2_thread *t)
 
 void nx2_thread_unregister(struct nx2_thread *t)
 {
+	__atomic_store_n(&t->bound_host, 0, __ATOMIC_RELAXED);
+	t->in_guest = 0;
 	nx2_mutex_lock(&key_lock);
 	for (uint64_t i = t->host_key & 4095;; i = (i + 1) & 4095) {
 		if (!nx2_key_table[i].key)
@@ -59,6 +81,36 @@ void nx2_thread_unregister(struct nx2_thread *t)
 		}
 	}
 	nx2_mutex_unlock(&key_lock);
+}
+
+/* Lock-free lookup safe from hardware exception / signal handlers (no TLS, no locks). */
+struct nx2_thread *nx2_thread_by_key(uint64_t key)
+{
+	if (!key || key == ~0ULL)
+		return NULL;
+	uint64_t idx = key & 4095;
+	for (uint64_t step = 0; step < 4096; step++) {
+		uint64_t k = __atomic_load_n(&nx2_key_table[idx].key, __ATOMIC_ACQUIRE);
+		if (!k)
+			return NULL;
+		if (k == key)
+			return __atomic_load_n(&nx2_key_table[idx].t, __ATOMIC_ACQUIRE);
+		idx = (idx + 1) & 4095;
+	}
+	return NULL;
+}
+
+/* The compositor and sound: late by a frame or a
+ * buffer, and everybody notices. */
+static int urgent_program(const char *path)
+{
+	static const char *const names[] = { "kwin_wayland", "pipewire", "nx2-audio" };
+	const char *base = strrchr(path, '/');
+	base = base ? base + 1 : path;
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+		if (!strcmp(base, names[i]))
+			return 1;
+	return 0;
 }
 
 int nx2_run_thread(struct nx2_thread *t)
@@ -99,10 +151,30 @@ static int open_exec(const char *path)
 	return (int)lkl_sys_open(path, LKL_O_RDONLY | LKL_O_CLOEXEC, 0);
 }
 
+/* The name of the program's file itself, for /proc/self/exe. Programs look
+ * beside it for what belongs to them: /usr/bin/java is only a link, and Java
+ * did not find its libraries. */
+static void own_name(char *out, size_t cap, const char *path)
+{
+	char link[32];
+	long n = -1;
+	int fd = (int)lkl_sys_open(path, LKL_O_PATH | LKL_O_CLOEXEC, 0);
+	if (fd >= 0) {
+		snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+		n = lkl_sys_readlinkat(LKL_AT_FDCWD, link, out, cap - 1);
+		lkl_sys_close(fd);
+	}
+	if (n > 0 && n < (long)cap - 1 && out[0] == '/')
+		out[n] = 0;
+	else
+		snprintf(out, cap, "%s", path);
+}
+
 int nx2_exec_first(struct nx2_proc *p, struct nx2_thread *t, const char *path, char *const argv[],
 		   char *const envp[])
 {
-	NX2_OP(PROC, 8010, "exec %s", path);
+	trace_start(t, p, path);
+	NX2_OP(PROC, 8010, "exec %s pid=%d tid=%d", path, p->pid, t->tid);
 	int fd = open_exec(path);
 	if (fd < 0) {
 		NX2_LOGE(PROC, 8011, "exec %s: open failed %d", path, fd);
@@ -142,7 +214,9 @@ int nx2_exec_first(struct nx2_proc *p, struct nx2_thread *t, const char *path, c
 	}
 	exe->next = interp;
 	p->images = exe;
-	snprintf(p->exe, sizeof(p->exe), "%s", path);
+	own_name(p->exe, sizeof(p->exe), path);
+	p->urgent = urgent_program(path);
+	nx2h_thread_class(p->urgent);
 
 	uint64_t stack = nx2_mm_alloc_data(p, STACK_SIZE, NX2_VMA_STACK);
 	if (!stack)
@@ -212,7 +286,16 @@ int nx2_exec_first(struct nx2_proc *p, struct nx2_thread *t, const char *path, c
 		p->threads = t;
 		p->nthreads = 1;
 	}
-	NX2_LOGI(PROC, 8013, "exec %s: entry %#llx (%s), stack %#llx, %d args", path,
-		 (unsigned long long)t->f.pc, interp ? exe->interp : "static", (unsigned long long)sp, argc);
+	/* Only known child roles. Never log URLs, profiles or other arguments. */
+	const char *role = "";
+	if (argc > 1 && (!strcmp(path, "/usr/lib/firefox/firefox") || !strcmp(path, "/usr/lib/librewolf/librewolf"))) {
+		static const char *const roles[] = {"tab", "rdd", "utility", "socket", "gpu", "forkserver", NULL};
+		for (int i = 0; roles[i]; i++)
+			if (!strcmp(argv[argc - 1], roles[i]))
+				role = roles[i];
+	}
+	NX2_LOGI(PROC, 8013, "exec %s: entry %#llx (%s), stack %#llx, %d args pid=%d%s%s", path,
+		 (unsigned long long)t->f.pc, interp ? exe->interp : "static", (unsigned long long)sp, argc,
+		 p->pid, *role ? " role=" : "", role);
 	return 0;
 }

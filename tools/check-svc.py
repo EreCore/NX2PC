@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Refuse an NRO whose code contains a SVC the kaiHEN process may not call.
+"""Refuse an NRO whose code contains a SVC the host game's process may not call.
 
-Homebrew under kaiHEN runs in the host game's process, started with kaiHEN's
-own exefs (kaihen/bin/hen/exefs.nsp). Its main.npdm (ACI0 kernel
-capabilities, read from the card on 2026-12-08) permits exactly the SVCs in
-KAIHEN_HEN below. A SVC outside that list ends the whole process at once,
-without a return value and before any log line can be written: every
-NX2Linux 0.2.1 start died that way in stage 4 (svcGetResourceLimitLimitValue,
-0x30). hbloader's syscall hints mark nearly every SVC as available, so the
-program cannot find this out at run time.
+Homebrew under ldr:ro game redirection runs inside the host game's process
+with that game's NPDM SVC permissions. A SVC outside them ends the whole process at once, without a return
+value and before any log line can be written: every NX2PC 0.2.1 start died
+that way in stage 4 (svcGetResourceLimitLimitValue, 0x30). hbloader's syscall
+hints mark nearly every SVC as available, so the program cannot find this out
+at run time.
 
-Exception: 0x80, used by libounce's cpuwinCreateImages (console
-framebuffer). It is part of the ladder NROs 1 and 2, which ran to the end on
-the console (0.2.1, 2026-12-08), so the console path does not reach it or the
-kernel allows it there.
+Verified permitted SVCs in target Mario Kart World game process:
+  game process (Mario Kart World)   01-29 2c-2d 32-36 80
+So 40-45 (sessions, svcCreateEvent) and 51-52 passed the check although they
+end the game. 2c-2d, 32, 33 and 36 are allowed under Mario Kart World, but no
+other game's rights have been read: they stay refused here.
 
 Every executable section is scanned for the AArch64 SVC encoding
 (0xD4000001 | imm16 << 5); the enclosing symbol is reported.
@@ -26,9 +25,12 @@ import sys
 from elftools.elf.constants import SH_FLAGS
 from elftools.elf.elffile import ELFFile
 
-KAIHEN_HEN = set(range(0x01, 0x2A)) | {0x34, 0x35} | set(range(0x40, 0x46)) | {0x51, 0x52}
-VERIFIED_EXTRA = {0x80}
-ALLOWED = KAIHEN_HEN | VERIFIED_EXTRA
+ALLOWED = set(range(0x01, 0x2A)) | {0x34, 0x35, 0x80}
+
+# In the binary, but never reached: {SVC: (function, SVC it depends on)}.
+# libnx's tmemClose() unmaps transfer memory only if tmemMap() has mapped it,
+# and svcMapTransferMemory (0x51) is not linked. With it, this fails again.
+UNREACHABLE = {0x52: ('svcUnmapTransferMemory', 0x51)}
 
 
 def functions(elf):
@@ -57,6 +59,7 @@ def owner(funcs, addr):
 
 def check(path):
     bad = []
+    present = set()
     with open(path, 'rb') as f:
         elf = ELFFile(f)
         funcs = functions(elf)
@@ -70,10 +73,12 @@ def check(path):
                 if w & 0xFFE0001F != 0xD4000001:
                     continue
                 imm = (w >> 5) & 0xFFFF
+                present.add(imm)
                 if imm not in ALLOWED:
                     bad.append((imm, base + off, owner(funcs, base + off)))
+    bad = [b for b in bad if b[0] not in UNREACHABLE or b[2] != UNREACHABLE[b[0]][0] or UNREACHABLE[b[0]][1] in present]
     for imm, addr, name in bad:
-        print('%s: SVC 0x%02x at %#x in %s is not permitted for the kaiHEN process' % (path, imm, addr, name))
+        print("%s: SVC 0x%02x at %#x in %s is not permitted in the host game's process" % (path, imm, addr, name))
     return not bad
 
 

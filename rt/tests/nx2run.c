@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * nx2run - sandbox runner: boots NX2Linux's kernel from the segmented root
- * disk and runs one guest program with the runtime, as NX2Linux.nro will on
+ * nx2run - sandbox runner: boots NX2PC's kernel from the segmented root
+ * disk and runs one guest program with the runtime, as NX2PC.nro will on
  * the console. Guest stdout/stderr go through a kernel pipe to the host.
  *
- *   NX2SIM_SD=<sd root> NX2SIM_PROFILE=mkw|civ7 qemu-aarch64 nx2run /usr/bin/echo hello
+ *   NX2SIM_SD=<sd root> NX2SIM_PROFILE=mkw|civ7 qemu-aarch64 nx2run /usr/bin/echo hallo
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,13 +13,11 @@
 #include <lkl.h>
 
 #include "rt.h"
+#include "metrics.h"
 #include "mm/va.h"
 #include "nx2diag.h"
 #include "nx2kernel.h"
 #include "nx2blk.h"
-#ifdef NX2_WITH_BRIDGE
-#include "bridge.h"
-#endif
 
 static int out_pipe[2];
 static volatile int pump_done;
@@ -59,7 +57,7 @@ int main(int argc, char **argv)
 	extern int nx2_trace;
 	nx2_trace = getenv("NX2_TRACE") != NULL;
 	const struct nx2h_info *hi = nx2h_info();
-	struct nx2diag_options o = { .directory = nx2h_diag_dir(), .app = "NX2Linux", .version = NX2_VERSION,
+	struct nx2diag_options o = { .directory = nx2h_diag_dir(), .app = "NX2PC", .version = NX2_VERSION,
 				     .build_id = NX2_BUILD_ID, .host_title = hi->host_title,
 				     .echo_stderr = getenv("NX2_ECHO") != NULL, .min_level = getenv("NX2_DEBUG") ? -1 : 0 };
 	nx2diag_open(&o, NULL);
@@ -70,8 +68,7 @@ int main(int argc, char **argv)
 	struct nx2_blk *b = nx2_blk_open(disk, 0);
 	if (!b)
 		return 1;
-	int id = nx2_blk_add(b);
-	must(id, "disk add");
+	must(nx2_blk_add(b), "disk add");
 	uint64_t t0 = nx2h_monotonic_ns();
 	/* as main.c on the console: 128 MB of kernel memory with the civ7
 	 * profile, 256 otherwise (NX2RUN_KERNEL_MB overrides) */
@@ -80,7 +77,7 @@ int main(int argc, char **argv)
 		kmem = (uint64_t)strtoull(getenv("NX2RUN_KERNEL_MB"), NULL, 10) << 20;
 	must(nx2k_start(kmem, NULL), "kernel start");
 	char mnt[64];
-	must(nx2k_mount_root(id, mnt, sizeof(mnt)), "mount root");
+	must(nx2k_mount_root(mnt, sizeof(mnt)), "mount root");
 	must(lkl_sys_chroot(mnt), "chroot");
 	must(lkl_sys_chdir("/"), "chdir");
 	must(lkl_sys_mount("proc", "/proc", "proc", 0, NULL), "mount /proc");
@@ -118,7 +115,9 @@ int main(int argc, char **argv)
 	if (getenv("NX2RUN_NET")) {   /* the guest network as on the console (stage 9) */
 		if (nx2k_net_start() == 0) {
 			nx2k_net_guest_config();
-			nx2k_time_sync("pool.ntp.org", NULL);
+			/* Local NAT regression uses only the loopback echo peer. */
+			if (strcmp(getenv("NX2RUN_NET"), "local"))
+				nx2k_time_sync("pool.ntp.org", NULL);
 		} else {
 			fprintf(stderr, "nx2run: no network\n");
 		}
@@ -132,37 +131,12 @@ int main(int argc, char **argv)
 	must(lkl_sys_dup3(out_pipe[1], 1, 0), "dup stdout");
 	must(lkl_sys_dup3(out_pipe[1], 2, 0), "dup stderr");
 	lkl_sys_close(out_pipe[1]);
+	nx2k_disk_grow_start();
 	nx2h_thread_t pt;
 	nx2h_thread_create(&pt, pump, NULL, NULL, 64 * 1024, -1);
 
 	char *envp[] = { "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin", "HOME=/root", "TERM=dumb",
 			 "LANG=C.UTF-8", "USER=root", NULL };
-#ifdef NX2_WITH_BRIDGE
-	/* NX2_BRIDGE_TEST=<seconds>: the Development Bridge instead of a program */
-	if (getenv("NX2_BRIDGE_TEST")) {
-		struct { uint64_t h, f, m; } dfl0 = { 0, 0, 0 };
-		long sa0[6] = { 17, (long)&dfl0, 0, 8, 0, 0 };
-		lkl_syscall(134, sa0);
-		static const struct nx2_bridge_ops ops = { nx2_guest_exec, NULL };
-		mkdir(nx2h_app_dir(), 0755);
-		if (nx2_bridge_start(&ops, nx2h_app_dir(), nx2h_diag_dir(), 10)) {
-			fprintf(stderr, "nx2run: bridge start failed\n");
-			return 1;
-		}
-		const char *code = nx2_bridge_pairing_code();
-		fprintf(stderr, "BRIDGE %s %s\n", nx2_bridge_state(), code ? code : "(paired)");
-		int secs = atoi(getenv("NX2_BRIDGE_TEST"));
-		for (int i = 0; i < secs * 2; i++) {
-			nx2h_sleep_ns(500000000ULL);
-			nx2_reap_threads();
-		}
-		nx2_bridge_stop();
-		lkl_sys_sync();
-		nx2k_stop();
-		nx2diag_close("bridge test");
-		return 0;
-	}
-#endif
 	/* LKL lets host0's group ignore SIGCHLD (auto-reaping); the runner waits */
 	struct { uint64_t h, f, m; } dfl = { 0, 0, 0 };
 	long sa[6] = { 17, (long)&dfl, 0, 8, 0, 0 };
@@ -202,13 +176,24 @@ int main(int argc, char **argv)
 	nx2h_thread_join(pt);
 	uint32_t kt, kp;
 	nx2k_stats(&kt, &kp);
-	fprintf(stderr, "nx2run: %s exited with %d; kernel+mount %.0f ms, program %.0f ms, %llu syscalls, "
-		"kernel threads: %u\n", argv[1], status, boot_ms, run_ms, 0ULL, kt);
+	fprintf(stderr, "nx2run: %s exited with %d; Kernel+Mount %.0f ms, program %.0f ms, %llu Syscalls, "
+		"Kernel-Threads %u\n", argv[1], status, boot_ms, run_ms, 0ULL, kt);
 	NX2_LOGI(PROC, 8020, "%s exited %d, boot %.0f ms, run %.0f ms", argv[1], status, boot_ms, run_ms);
 	nx2h_report("nx2run end");
+	nx2k_disk_grow_stop();
 	lkl_sys_sync();
 	nx2_blk_report(b);
+	if (nx2_guest_drain(5000))
+		return 1;
+	/* as main.c: the disk is clean afterwards */
+	long ro = lkl_sys_mount(NULL, "/", NULL, LKL_MS_REMOUNT | LKL_MS_RDONLY, NULL);
+	if (ro)
+		fprintf(stderr, "nx2run: remount / read-only: %ld\n", ro);
+	nx2_sigtramp_close();
+	nx2_image_cache_clear();
 	nx2k_stop();
+	nx2_test_metrics(b, "end");
+	nx2_blk_close(b);
 	nx2diag_close("normal");
 	return status;
 }

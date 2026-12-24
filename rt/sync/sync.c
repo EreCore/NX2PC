@@ -62,10 +62,18 @@ void nx2_sem_init(struct nx2_sem *s, uint32_t count)
 	s->waiters = 0;
 }
 
+/* Dekker pattern: up() stores count then loads waiters, down() stores
+ * waiters then loads count. Both sides need sequential consistency: with
+ * release/acquire the compiler emits LDADDL + LDAPR, and on cores with
+ * FEAT_LRCPC (the Switch 2's Cortex-A78C) an LDAPR may be satisfied before
+ * an earlier store-release to another address completes. up() could then
+ * read waiters == 0 while down() reads the old count and sleeps: a lost
+ * wakeup of LKL's CPU or scheduler semaphore. SEQ_CST gives LDADDAL + LDAR,
+ * which RCsc forbids from being reordered that way. */
 void nx2_sem_up(struct nx2_sem *s)
 {
-	__atomic_fetch_add(&s->count, 1, __ATOMIC_RELEASE);
-	if (__atomic_load_n(&s->waiters, __ATOMIC_ACQUIRE))
+	__atomic_fetch_add(&s->count, 1, __ATOMIC_SEQ_CST);
+	if (__atomic_load_n(&s->waiters, __ATOMIC_SEQ_CST))
 		nx2h_wake_address(&s->count, 1);
 }
 
@@ -85,9 +93,10 @@ int nx2_sem_down_timeout(struct nx2_sem *s, int64_t ns)
 				return -1;
 			left = (int64_t)(deadline - now);
 		}
-		__atomic_fetch_add(&s->waiters, 1, __ATOMIC_ACQ_REL);
-		nx2h_wait_on_address(&s->count, 0, left);
-		__atomic_fetch_sub(&s->waiters, 1, __ATOMIC_ACQ_REL);
+		__atomic_fetch_add(&s->waiters, 1, __ATOMIC_SEQ_CST);
+		if (__atomic_load_n(&s->count, __ATOMIC_SEQ_CST) == 0)
+			nx2h_wait_on_address(&s->count, 0, left);
+		__atomic_fetch_sub(&s->waiters, 1, __ATOMIC_SEQ_CST);
 	}
 }
 
